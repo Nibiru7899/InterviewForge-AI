@@ -1,0 +1,5 @@
+# Agent system
+
+The five logical roles are Profile, Planner, Interviewer, Evaluator, and Report. Profile runs after resume confirmation or an explicit project re-scan and receives confirmed redacted text plus span IDs. Planner proposes a bounded next action after each valid evaluation. Interviewer generates one fresh question from an application-approved role competency or project dimension, intent, difficulty, and confirmed context. Evaluator must return every immutable criterion once with bounded scores and exact answer offsets. Report receives finalized facts and can only draft narrative.
+
+Planner and Evaluator request strict JSON Schema. Profile and Report try JSON mode, retry without `response_format` when a free provider rejects it, then apply JSON repair and Pydantic validation. Interviewer uses plain text. Failures are classified without logging response bodies. Every failure has a deterministic fallback; evaluator failure creates no negative evidence and leaves mastery unchanged.
