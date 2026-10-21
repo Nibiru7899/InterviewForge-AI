@@ -4,6 +4,8 @@ from app.assessment.policies import InterviewPolicy
 from app.assessment.questions import get_questions
 from app.assessment.ranker import select_question, stopping_reason
 from app.assessment.skill_state import SkillState
+from app.evals.capability_benchmark import run_capability_evaluation
+from app.evals.research_benchmark import compare_policies
 from app.infrastructure.models import SessionCompetencyState
 from app.roles.catalog import get_role
 
@@ -81,7 +83,8 @@ def run_policy(
         "mean_uncertainty": round(sum(item.uncertainty for item in states) / len(states), 4),
         "contradictions": sum(item.contradiction_count for item in states),
         "difficulty_progression": difficulties,
-        "relevant_follow_ups": relevant_follow_ups,
+        "scripted_followup_opportunities": relevant_follow_ups,
+        "generated_question_quality_measured": False,
         "repetition_count": 0,
         "stopping_reason": stop,
     }
@@ -100,7 +103,21 @@ def run_benchmarks() -> list[dict[str, object]]:
 
 
 def main() -> None:
-    print(json.dumps(run_benchmarks(), indent=2, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                "measurement_scope": (
+                    "Offline catalog-policy fixtures. The bounded_dynamic label simulates "
+                    "follow-up opportunities; it does not generate or judge LLM questions."
+                ),
+                "policy_fixture": run_benchmarks(),
+                "controlled_capability_evaluation": run_capability_evaluation(),
+                "four_strategy_comparison": compare_policies(),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":

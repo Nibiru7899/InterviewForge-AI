@@ -456,9 +456,19 @@ def test_project_mode_requires_an_owned_confirmed_project(client) -> None:
     assert report["display_title"] == "Atlas"
     assert report["skill_gaps"] == []
     assert all(
-        item["reason"] in {"not assessed", "insufficient evidence"}
+        item["reason"]
+        in {
+            "This area was not reached during the session.",
+            "The available answers are not sufficient to classify this area as a strength or gap.",
+        }
         for item in report["coverage_limitations"]
+        if item["competency_id"] != "session_scope"
     )
+    scope = next(
+        item for item in report["coverage_limitations"] if item["competency_id"] == "session_scope"
+    )
+    assert "7-question budget" in scope["reason"]
+    assert "unassessed dimensions are not weaknesses" in scope["reason"]
 
 
 def test_verified_skill_gap_can_start_focused_practice(client) -> None:
@@ -505,6 +515,45 @@ def test_verified_skill_gap_can_start_focused_practice(client) -> None:
         state.uncertainty = 0.2
         state.evidence_count = 2
         state.independent_evidence_count = 2
+        # Final gaps require actual independent validated rows, not just edited counters.
+        from app.assessment.questions import get_questions
+        from app.infrastructure.models import CompetencyEvidence, InterviewTurn
+
+        for index, question in enumerate(
+            [
+                item
+                for item in get_questions("backend-engineer")
+                if item.primary_competency_id == "backend.python"
+            ][:2],
+            start=1,
+        ):
+            answer = "I could not explain the mechanism."
+            turn = InterviewTurn(
+                session_id=session.id,
+                sequence=index,
+                question_id=question.id,
+                question_version=question.version,
+                primary_competency_id="backend.python",
+                encrypted_question=encrypt_text(question.template),
+                encrypted_answer=encrypt_text(answer),
+                status="evaluated",
+            )
+            db.add(turn)
+            db.flush()
+            db.add(
+                CompetencyEvidence(
+                    session_id=session.id,
+                    turn_id=turn.id,
+                    competency_id="backend.python",
+                    criterion_id="aggregate",
+                    novelty_family=question.novelty_family,
+                    score=0.25,
+                    reliability=0.9,
+                    start_offset=0,
+                    end_offset=len(answer),
+                    encrypted_quote=encrypt_text(answer),
+                )
+            )
         session.status = "completed"
         session.stopping_reason = "candidate_finished"
         db.commit()

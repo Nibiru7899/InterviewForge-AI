@@ -32,7 +32,13 @@ package-dir = {"" = "backend"}
 where = ["backend"]
 include = ["app*"]
 
+[tool.setuptools.package-data]
+"app.evals" = ["fixtures/*.json"]
+
 [project.optional-dependencies]
+# faster-whisper 1.2 uses av.open(metadata_errors), removed in newer PyAV releases.
+voice = ["faster-whisper>=1.1,<2", "av>=11,<17"]
+research = ["numpy>=1.26,<3"]
 dev = [
   "mypy>=1.13,<2",
   "pytest>=8.3,<9",

@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from app.roles.topics import DEPTH_ANCHORS, Topic, topics_for
+
 
 @dataclass(frozen=True)
 class CompetencyDefinition:
@@ -14,6 +16,9 @@ class CompetencyDefinition:
     version: str = "v2.0"
     target_mastery: float = 0.70
     minimum_independent_evidence: int = 2
+    subtopics: tuple[Topic, ...] = ()
+    difficulty_anchors: tuple[str, ...] = DEPTH_ANCHORS
+    target_version: str = "early-career.v1"
 
 
 @dataclass(frozen=True)
@@ -50,13 +55,14 @@ def _competency(
     return CompetencyDefinition(
         id=f"{role}.{slug}",
         name=name,
-        definition=f"Practical {name.lower()} reasoning in the {role.replace('-', ' ')} context.",
+        definition=(f"{name}: " + " ".join(item.evidence for item in topics_for(f"{role}.{slug}"))),
         importance=weight,
-        expected_evidence=("explains trade-offs", "uses a concrete scenario"),
-        rubric_anchors=("recognizes core concepts", "justifies a safe implementation"),
+        expected_evidence=tuple(item.evidence for item in topics_for(f"{role}.{slug}")),
+        rubric_anchors=DEPTH_ANCHORS,
         prerequisites=prerequisites,
         question_families=families,
         target_mastery=round(0.55 + 0.30 * weight, 2),
+        subtopics=topics_for(f"{role}.{slug}"),
     )
 
 

@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      args:
+        INSTALL_VOICE: "true"
+    environment:
+      INTERVIEWFORGE_ASR_ENGINE: faster-whisper
+      INTERVIEWFORGE_ASR_MODEL: base.en
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    volumes:
+      - type: bind
+        source: ${INTERVIEWFORGE_ASR_CACHE_DIR:?Set the existing Hugging Face cache directory}
+        target: /home/interviewforge/.cache/huggingface
+        read_only: true

@@ -33,7 +33,7 @@ function objectFor(value) {
 }
 
 const models = Object.entries(schema.components?.schemas ?? {})
-  .map(([name, value]) => `export type ${name} = ${objectFor(value)};`)
+  .map(([name, value]) => `export type ${name} = ${typeFor(value)};`)
   .join("\n");
 const destination = resolve(frontend, "src", "generated", "api.ts");
 mkdirSync(dirname(destination), { recursive: true });

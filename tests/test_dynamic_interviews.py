@@ -2,12 +2,29 @@ from app.agents.contracts import CriterionEvaluation, EvaluatorOutput
 from app.application.interviews import (
     _deterministic_next_action,
     _fallback_question,
+    _generation_message,
     _normalize_evaluation,
     _normalize_generated_question,
     _question_validation,
 )
 from app.assessment.project_dimensions import PROJECT_QUESTIONS
 from app.infrastructure.models import AssessmentSession, InterviewTurn
+
+
+def test_historical_reference_question_does_not_claim_current_ai_is_disabled():
+    assert (
+        _generation_message("hosted_disabled", True)
+        == "Using offline interview mode for this question."
+    )
+    assert (
+        _generation_message("hosted_disabled", False)
+        == "Using offline interview mode for this question."
+    )
+    assert (
+        _generation_message("does_not_test_selected_subtopic", True)
+        == "The AI question failed validation. This is a saved offline question, "
+        "not a validated AI follow-up."
+    )
 
 
 def _evaluation(score: float, *, completeness: float = 0.8, contradiction: bool = False):
@@ -47,7 +64,23 @@ def test_generated_question_normalization_removes_wrappers_and_bad_character() -
     )
 
 
-def test_evaluator_duplicates_and_offsets_are_repaired_from_exact_quotes() -> None:
+def test_confirmed_hyphenated_project_name_is_not_an_invented_claim():
+    project = {"name": "Telugu-to-English Speech-to-Speech Pipeline", "technologies": ["Python"]}
+    valid, reasons = _question_validation(
+        "In Telugu-to-English Speech-to-Speech Pipeline, how did you implement the Python flow?",
+        [],
+        project,
+    )
+    assert valid and not reasons
+    valid, reasons = _question_validation(
+        "In Telugu-to-English Speech-to-Speech Pipeline, how did Kubernetes handle failures?",
+        [],
+        project,
+    )
+    assert not valid and "unsupported_project_claim" in reasons
+
+
+def test_evaluator_duplicates_are_rejected_and_unique_offsets_are_repaired() -> None:
     answer = "I built the API, chose PostgreSQL for transactions, and verified it with tests."
     evaluation = EvaluatorOutput(
         criteria=[
@@ -83,7 +116,9 @@ def test_evaluator_duplicates_and_offsets_are_repaired_from_exact_quotes() -> No
         reliability=0.9,
     )
     repaired = _normalize_evaluation(evaluation, PROJECT_QUESTIONS[0], answer)
-
+    assert repaired is None  # Do not cherry-pick the higher duplicate score.
+    evaluation.criteria = evaluation.criteria[1:]
+    repaired = _normalize_evaluation(evaluation, PROJECT_QUESTIONS[0], answer)
     assert repaired is not None
     assert [item.criterion_id for item in repaired.criteria] == [
         "specificity",

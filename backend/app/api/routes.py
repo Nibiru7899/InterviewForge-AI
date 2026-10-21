@@ -1,12 +1,10 @@
 import hashlib
+from datetime import date
 
-from fastapi import APIRouter, HTTPException, UploadFile, status
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query, Request, UploadFile, status
+from sqlalchemy import select, update
 
-from app.agents.contracts import CandidateProfileOutput
-from app.agents.openrouter import AgentRole, model_readiness
-from app.agents.provider import get_agent_adapter
-from app.agents.services import profile_resume
+from app.agents.deepseek import model_readiness
 from app.api.dependencies import CurrentUser, DbSession
 from app.api.schemas import (
     AnswerRequest,
@@ -18,8 +16,11 @@ from app.api.schemas import (
     ConsentResponse,
     CreateSessionRequest,
     DeleteAccountRequest,
+    JobTargetRequest,
     LiveSessionResponse,
     LoginRequest,
+    OperationRequest,
+    OperationResponse,
     ProgressResponse,
     ProjectResponse,
     ProjectUpdateRequest,
@@ -28,32 +29,53 @@ from app.api.schemas import (
     ResumeConfirmationRequest,
     ResumeConfirmationResponse,
     ResumeResponse,
+    RevisionAttemptRequest,
+    RevisionBookmarkRequest,
+    RevisionQuestionResponse,
     RoleResponse,
     SessionResponse,
+    TranscriptionResponse,
     UserResponse,
 )
 from app.application.interviews import (
     clarify_interview,
     current_interview,
-    finish_interview,
     pause_interview,
-    start_or_resume_interview,
-    submit_answer,
+)
+from app.application.job_targeting import map_job_description
+from app.application.operations import (
+    create_operation,
+    current_operation,
+    dispatch,
+    operation_payload,
+    owned_operation,
+    require_idle,
+    run_operation,
 )
 from app.application.privacy import delete_candidate_account, export_candidate_data
+from app.application.profiles import confirmed_profile
 from app.application.reports import ensure_report, progress_payload, report_payload
-from app.application.sessions import create_assessment_session
+from app.application.research import study_export
+from app.application.revision import (
+    bookmark_question,
+    list_revision,
+    owned_turn,
+    revision_payload,
+    save_attempt,
+)
+from app.application.sessions import create_assessment_session, delete_assessment_session
+from app.application.transcription import transcribe
 from app.auth.security import create_access_token, hash_password, verify_password
-from app.infrastructure.crypto import decrypt_text, encrypt_text
+from app.infrastructure.crypto import decrypt_bound, decrypt_text, encrypt_bound, encrypt_text
 from app.infrastructure.models import (
-    AgentCall,
     AssessmentSession,
-    Consent,
+    InterviewTurn,
     Resume,
     ResumeProject,
     ResumeSpan,
     ResumeVersion,
     User,
+    new_id,
 )
 from app.resumes.projects import (
     confirm_project,
@@ -63,44 +85,135 @@ from app.resumes.projects import (
     replace_unconfirmed_with_profile_projects,
     update_project,
 )
-from app.resumes.service import extract_and_redact, redact_pii
-from app.roles.catalog import get_active_roles
+from app.resumes.service import ExtractedDocument, extract_document, redact_pii
+from app.resumes.structured import SKILL_ALIASES, CandidateResume, structure_resume
+from app.roles.catalog import get_active_roles, get_role
 
 router = APIRouter(prefix="/api")
 
 
-def _extract_projects(db: DbSession, user: User, version: ResumeVersion, text: str) -> None:
-    spans = list(
-        db.scalars(
-            select(ResumeSpan)
-            .where(ResumeSpan.resume_version_id == version.id)
-            .order_by(ResumeSpan.start_offset)
-        )
+@router.get("/sessions/{session_id}/research-export")
+def export_study(session_id: str, user: CurrentUser, db: DbSession) -> dict[str, object]:
+    return study_export(db, user, session_id)
+
+
+@router.post("/job-targeting/preview")
+def preview_job_target(payload: JobTargetRequest, user: CurrentUser) -> dict[str, object]:
+    role = get_role(payload.role_id)
+    if role is None:
+        raise HTTPException(status_code=422, detail="Select an active role")
+    return map_job_description(redact_pii(payload.text), role)
+
+
+@router.post("/sessions/{session_id}/transcriptions", response_model=TranscriptionResponse)
+async def transcribe_answer(
+    session_id: str, request: Request, user: CurrentUser, db: DbSession
+) -> dict[str, object]:
+    from app.application.voice import transcribe_request
+
+    return await transcribe_request(request, db, user.id, session_id, transcribe)
+
+
+@router.post("/sessions/{session_id}/operations", response_model=OperationResponse, status_code=202)
+def begin_operation(
+    session_id: str, payload: OperationRequest, user: CurrentUser, db: DbSession
+) -> OperationResponse:
+    if payload.kind != "answer" and payload.answer is not None:
+        raise HTTPException(status_code=422, detail="Only answer operations accept an answer")
+    operation = create_operation(
+        db, user, session_id, payload.kind, payload.idempotency_key, payload.answer
     )
-    span_payload = [
-        {"id": item.id, "start_offset": item.start_offset, "end_offset": item.end_offset}
-        for item in spans
-    ]
-    allowed = {item.id for item in spans}
-    consent = db.scalar(select(Consent).where(Consent.user_id == user.id))
-    added = 0
-    if consent and consent.hosted_processing:
-        result = profile_resume(get_agent_adapter(), text, span_payload)
-        db.add(
-            AgentCall(
-                resume_version_id=version.id,
-                agent_role=AgentRole.PROFILE.value,
-                model_id=result.model_id,
-                outcome=result.outcome,
-                failure_code=result.failure_code,
-                latency_ms=result.latency_ms,
-            )
-        )
-        profile = result.payload if isinstance(result.payload, CandidateProfileOutput) else None
-        if profile and all(
-            all(span_id in allowed for span_id in project.span_ids) for project in profile.projects
-        ):
-            added = replace_unconfirmed_with_profile_projects(db, version, text, profile)
+    response = OperationResponse.model_validate(operation_payload(operation))
+    if operation.active_slot == 1:
+        dispatch(operation.id)
+    return response
+
+
+@router.get("/sessions/{session_id}/operations/current", response_model=OperationResponse | None)
+def latest_operation(session_id: str, user: CurrentUser, db: DbSession) -> OperationResponse | None:
+    operation = current_operation(db, user, session_id)
+    return OperationResponse.model_validate(operation_payload(operation)) if operation else None
+
+
+@router.get("/sessions/{session_id}/operations/{operation_id}", response_model=OperationResponse)
+def operation_status(
+    session_id: str, operation_id: str, user: CurrentUser, db: DbSession
+) -> OperationResponse:
+    return OperationResponse.model_validate(
+        operation_payload(owned_operation(db, user, session_id, operation_id))
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/operations/{operation_id}/retry",
+    response_model=OperationResponse,
+    status_code=202,
+)
+def retry_operation(
+    session_id: str, operation_id: str, user: CurrentUser, db: DbSession
+) -> OperationResponse:
+    previous = owned_operation(db, user, session_id, operation_id)
+    if previous.kind == "transcribe":
+        raise HTTPException(status_code=409, detail="Record again or use a text answer")
+    turn = db.get(InterviewTurn, previous.turn_id) if previous.turn_id else None
+    operation = create_operation(
+        db,
+        user,
+        session_id,
+        previous.kind,
+        previous.idempotency_key,
+        decrypt_text(turn.encrypted_answer) if turn and turn.encrypted_answer else None,
+    )
+    response = OperationResponse.model_validate(operation_payload(operation))
+    if operation.active_slot == 1:
+        dispatch(operation.id)
+    return response
+
+
+@router.get("/revision/questions", response_model=list[RevisionQuestionResponse])
+def revision_questions(
+    user: CurrentUser,
+    db: DbSession,
+    session_id: str | None = None,
+    role_id: str | None = None,
+    project_id: str | None = None,
+    topic: str | None = None,
+    since: date | None = None,
+    until: date | None = None,
+    bookmarked: bool = False,
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[RevisionQuestionResponse]:
+    return list_revision(
+        db, user, session_id, role_id, project_id, topic, since, until, bookmarked, limit, offset
+    )
+
+
+@router.get("/revision/questions/{turn_id}", response_model=RevisionQuestionResponse)
+def revision_question(turn_id: str, user: CurrentUser, db: DbSession) -> RevisionQuestionResponse:
+    turn, session = owned_turn(db, user, turn_id)
+    return revision_payload(db, turn, session)
+
+
+@router.patch("/revision/questions/{turn_id}", response_model=RevisionQuestionResponse)
+def revision_bookmark(
+    turn_id: str, payload: RevisionBookmarkRequest, user: CurrentUser, db: DbSession
+) -> RevisionQuestionResponse:
+    return bookmark_question(db, user, turn_id, payload.bookmarked)
+
+
+@router.post("/revision/questions/{turn_id}/attempts", response_model=RevisionQuestionResponse)
+def revision_attempt(
+    turn_id: str, payload: RevisionAttemptRequest, user: CurrentUser, db: DbSession
+) -> RevisionQuestionResponse:
+    if not payload.answer.strip():
+        raise HTTPException(status_code=422, detail="Write an answer before saving")
+    return save_attempt(db, user, turn_id, payload.answer, payload.idempotency_key)
+
+
+def _extract_projects(db: DbSession, user: User, version: ResumeVersion, text: str) -> None:
+    profile, _ = confirmed_profile(db, user, version)
+    added = replace_unconfirmed_with_profile_projects(db, version, text, profile)
     if not added:
         create_project_candidates(db, version, text)
 
@@ -136,44 +249,45 @@ def me(user: CurrentUser) -> UserResponse:
 
 @router.put("/consent", response_model=ConsentResponse)
 def update_consent(payload: ConsentRequest, user: CurrentUser, db: DbSession) -> ConsentResponse:
-    consent = db.scalar(select(Consent).where(Consent.user_id == user.id))
-    if consent is None:
-        consent = Consent(user_id=user.id)
-        db.add(consent)
-    consent.hosted_processing = payload.hosted_processing
-    consent.long_term_memory = payload.long_term_memory
-    db.commit()
-    db.refresh(consent)
+    from app.application.consent import save_consent
+
+    consent = save_consent(
+        db, user.id, payload.hosted_processing, payload.long_term_memory, payload.expected_revision
+    )
     return ConsentResponse(
         hosted_processing=consent.hosted_processing,
         long_term_memory=consent.long_term_memory,
         updated_at=consent.updated_at,
+        revision=consent.revision,
     )
 
 
 @router.get("/consent", response_model=ConsentResponse)
 def get_consent(user: CurrentUser, db: DbSession) -> ConsentResponse:
-    consent = db.scalar(select(Consent).where(Consent.user_id == user.id))
-    if consent is None:
-        consent = Consent(user_id=user.id)
-        db.add(consent)
-        db.commit()
-        db.refresh(consent)
+    from app.application.consent import save_consent
+
+    consent = save_consent(db, user.id)
     return ConsentResponse(
         hosted_processing=consent.hosted_processing,
         long_term_memory=consent.long_term_memory,
         updated_at=consent.updated_at,
+        revision=consent.revision,
     )
 
 
 @router.post("/resumes", response_model=ResumeResponse, status_code=status.HTTP_201_CREATED)
 async def upload_resume(user: CurrentUser, db: DbSession, file: UploadFile) -> ResumeResponse:
-    redacted_text, _ = await extract_and_redact(file)
+    document = await extract_document(file)
+    redacted_text = document.text
     resume = Resume(
+        id=new_id(),
         user_id=user.id,
         original_filename=file.filename or "resume",
         mime_type=file.content_type or "",
         encrypted_redacted_text=encrypt_text(redacted_text),
+    )
+    resume.encrypted_extraction = encrypt_bound(
+        document.model_dump_json(), f"resume:{user.id}:{resume.id}:extraction"
     )
     db.add(resume)
     db.commit()
@@ -227,6 +341,26 @@ def confirm_resume(
     )
     db.add(version)
     db.flush()
+    extraction = (
+        ExtractedDocument.model_validate_json(
+            decrypt_bound(resume.encrypted_extraction, f"resume:{user.id}:{resume.id}:extraction")
+        )
+        if resume.encrypted_extraction
+        else None
+    )
+    structure = structure_resume(
+        text,
+        version.id,
+        extraction.blocks if extraction and extraction.text == text else None,
+        extraction.parser if extraction else "confirmed-text",
+    )
+    if extraction and extraction.text != text:
+        structure.warnings.append(
+            "Candidate corrected text; page/layout coordinates were not reused."
+        )
+    version.encrypted_structure = encrypt_bound(
+        structure.model_dump_json(), f"resume:{user.id}:{version.id}:structure"
+    )
     cursor = 0
     for index, line in enumerate(text.splitlines()):
         if not line:
@@ -251,6 +385,89 @@ def confirm_resume(
     return ResumeConfirmationResponse(
         resume_id=resume.id, version_id=version.id, confirmed_at=version.confirmed_at
     )
+
+
+def _owned_resume_version(resume_id: str, user: User, db: DbSession) -> ResumeVersion:
+    resume = db.get(Resume, resume_id)
+    if resume is None or resume.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    version = (
+        db.get(ResumeVersion, resume.confirmed_version_id) if resume.confirmed_version_id else None
+    )
+    if version is None:
+        raise HTTPException(status_code=409, detail="Confirm the redacted text first")
+    return version
+
+
+@router.get("/resumes/{resume_id}/structure", response_model=CandidateResume)
+def get_resume_structure(resume_id: str, user: CurrentUser, db: DbSession) -> CandidateResume:
+    version = _owned_resume_version(resume_id, user, db)
+    if version.encrypted_structure:
+        return CandidateResume.model_validate_json(
+            decrypt_bound(version.encrypted_structure, f"resume:{user.id}:{version.id}:structure")
+        )
+    return structure_resume(decrypt_text(version.encrypted_redacted_text), version.id)
+
+
+@router.patch("/resumes/{resume_id}/structure", response_model=CandidateResume)
+def review_resume_structure(
+    resume_id: str, payload: CandidateResume, user: CurrentUser, db: DbSession
+) -> CandidateResume:
+    version = _owned_resume_version(resume_id, user, db)
+    current = get_resume_structure(resume_id, user, db)
+    if payload.source_version != version.id or payload.revision != current.revision:
+        raise HTTPException(status_code=409, detail="Resume review changed. Reload before saving.")
+    existing = {item.id: item for item in current.items}
+    if len({item.id for item in payload.items}) != len(payload.items):
+        raise HTTPException(status_code=422, detail="Duplicate resume item IDs")
+    for item in payload.items:
+        prior = existing.get(item.id)
+        if prior:
+            if item.source_span_ids != prior.source_span_ids or item.raw_text != prior.raw_text:
+                raise HTTPException(status_code=422, detail="Original provenance cannot be changed")
+            if item.category != prior.category:
+                raise HTTPException(status_code=422, detail="Extracted category cannot be changed")
+            item.confidence = prior.confidence
+            if item.displayed_name != prior.displayed_name:
+                item.source_type = "USER_CONFIRMED_ADDITION"
+                item.explicitly_listed, item.project_derived = False, False
+            else:
+                item.source_type = prior.source_type
+                item.explicitly_listed = prior.explicitly_listed
+                item.project_derived = prior.project_derived
+        else:
+            if item.category != "SKILLS":
+                raise HTTPException(status_code=422, detail="Only skill additions are supported")
+            item.source_type, item.source_span_ids = "USER_CONFIRMED_ADDITION", []
+            item.explicitly_listed, item.project_derived = False, False
+            item.raw_text, item.confidence = "", 1.0
+        item.displayed_name = redact_pii(item.displayed_name)
+        item.raw_text = redact_pii(item.raw_text)
+        item.normalized_name = item.displayed_name.casefold().strip()
+        item.canonical_id = next(
+            (
+                name.casefold()
+                for name, aliases in SKILL_ALIASES.items()
+                if item.normalized_name in aliases
+            ),
+            None,
+        )
+    # Source blocks, sections and parser are server-owned, not client claims.
+    current.items, current.revision = payload.items, current.revision + 1
+    encrypted = encrypt_bound(current.model_dump_json(), f"resume:{user.id}:{version.id}:structure")
+    changed = db.execute(
+        update(ResumeVersion)
+        .where(
+            ResumeVersion.id == version.id,
+            ResumeVersion.encrypted_structure == version.encrypted_structure,
+        )
+        .values(encrypted_structure=encrypted)
+    )
+    if changed.rowcount != 1:  # type: ignore[attr-defined]
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Resume review changed. Reload before saving.")
+    db.commit()
+    return current
 
 
 @router.get("/resumes/{resume_id}/projects", response_model=list[ProjectResponse])
@@ -329,10 +546,10 @@ def confirm_resume_project(
 
 
 def _session_project_name(db: DbSession, session: AssessmentSession) -> str | None:
-    if session.selected_project_id is None:
-        return None
-    project = db.get(ResumeProject, session.selected_project_id)
-    return str(project_payload(project)["name"]) if project else None
+    from app.application.project_context import session_project
+
+    project = session_project(db, session)
+    return str(project["name"]) if project else None
 
 
 def _session_response(db: DbSession, session: AssessmentSession) -> SessionResponse:
@@ -392,6 +609,8 @@ def create_session(
         payload.policy,
         payload.mode,
         payload.project_id,
+        job_description=redact_pii(payload.job_description) if payload.job_description else None,
+        job_target_digest=payload.job_target_digest,
     )
     return _session_response(db, session)
 
@@ -416,9 +635,14 @@ def list_sessions(user: CurrentUser, db: DbSession) -> list[SessionResponse]:
     return [_session_response(db, item) for item in sessions]
 
 
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_session(session_id: str, user: CurrentUser, db: DbSession) -> None:
+    delete_assessment_session(db, user, session_id)
+
+
 @router.post("/sessions/{session_id}/start", response_model=LiveSessionResponse)
 def start_interview(session_id: str, user: CurrentUser, db: DbSession) -> LiveSessionResponse:
-    return LiveSessionResponse.model_validate(start_or_resume_interview(db, user, session_id))
+    return _legacy_operation(db, user, session_id, "start", new_id())
 
 
 @router.get("/sessions/{session_id}/live", response_model=LiveSessionResponse)
@@ -430,30 +654,45 @@ def get_live_interview(session_id: str, user: CurrentUser, db: DbSession) -> Liv
 def answer_interview(
     session_id: str, payload: AnswerRequest, user: CurrentUser, db: DbSession
 ) -> LiveSessionResponse:
-    return LiveSessionResponse.model_validate(
-        submit_answer(db, user, session_id, payload.answer, payload.idempotency_key)
+    return _legacy_operation(
+        db, user, session_id, "answer", payload.idempotency_key, payload.answer
     )
 
 
 @router.post("/sessions/{session_id}/pause", response_model=LiveSessionResponse)
 def pause_live_interview(session_id: str, user: CurrentUser, db: DbSession) -> LiveSessionResponse:
+    require_idle(db, session_id, user)
     return LiveSessionResponse.model_validate(pause_interview(db, user, session_id))
 
 
 @router.post("/sessions/{session_id}/resume", response_model=LiveSessionResponse)
 def resume_live_interview(session_id: str, user: CurrentUser, db: DbSession) -> LiveSessionResponse:
-    return LiveSessionResponse.model_validate(start_or_resume_interview(db, user, session_id))
+    return _legacy_operation(db, user, session_id, "start", new_id())
 
 
 @router.post("/sessions/{session_id}/finish", response_model=LiveSessionResponse)
 def finish_live_interview(session_id: str, user: CurrentUser, db: DbSession) -> LiveSessionResponse:
-    return LiveSessionResponse.model_validate(finish_interview(db, user, session_id))
+    return _legacy_operation(db, user, session_id, "finish", new_id())
+
+
+def _legacy_operation(
+    db: DbSession, user: User, session_id: str, kind: str, key: str, answer: str | None = None
+) -> LiveSessionResponse:
+    operation = create_operation(db, user, session_id, kind, key, answer)
+    if operation.active_slot == 1:
+        run_operation(operation.id)
+    db.expire_all()
+    db.refresh(operation)
+    if operation.status != "ready":
+        raise HTTPException(status_code=503, detail="Processing was interrupted. Retry safely.")
+    return LiveSessionResponse.model_validate(current_interview(db, user, session_id))
 
 
 @router.post("/sessions/{session_id}/clarifications", response_model=ClarificationResponse)
 def clarify_live_interview(
     session_id: str, payload: ClarificationRequest, user: CurrentUser, db: DbSession
 ) -> ClarificationResponse:
+    require_idle(db, session_id, user)
     return ClarificationResponse.model_validate(
         clarify_interview(db, user, session_id, payload.request)
     )
@@ -464,6 +703,7 @@ def get_report(session_id: str, user: CurrentUser, db: DbSession) -> ReportRespo
     session = db.get(AssessmentSession, session_id)
     if session is None or session.user_id != user.id:
         raise HTTPException(status_code=404, detail="Session not found")
+    require_idle(db, session_id, user)
     report = ensure_report(db, user, session)
     db.commit()
     return ReportResponse.model_validate(report_payload(report))
@@ -474,6 +714,7 @@ def get_skill_gaps(session_id: str, user: CurrentUser, db: DbSession) -> dict[st
     session = db.get(AssessmentSession, session_id)
     if session is None or session.user_id != user.id:
         raise HTTPException(status_code=404, detail="Session not found")
+    require_idle(db, session_id, user)
     report = ensure_report(db, user, session)
     payload = report_payload(report)
     return {
@@ -494,19 +735,23 @@ def create_gap_practice(
     parent = db.get(AssessmentSession, session_id)
     if parent is None or parent.user_id != user.id:
         raise HTTPException(status_code=404, detail="Session not found")
+    require_idle(db, session_id, user)
     report = ensure_report(db, user, parent)
     gaps = report_payload(report)["skill_gaps"]
     if not isinstance(gaps, list) or not any(
-        isinstance(item, dict) and item.get("competency_id") == competency_id for item in gaps
+        isinstance(item, dict)
+        and item.get("competency_id") == competency_id
+        and item.get("kind") == "verified_gap"
+        for item in gaps
     ):
         raise HTTPException(status_code=409, detail="This competency is not a verified skill gap")
-    version = db.get(ResumeVersion, parent.resume_version_id)
-    if version is None:
+    version = db.get(ResumeVersion, parent.resume_version_id) if parent.resume_version_id else None
+    if parent.resume_version_id and version is None:
         raise HTTPException(status_code=409, detail="Resume version is unavailable")
     session, role = create_assessment_session(
         db,
         user,
-        version.resume_id,
+        version.resume_id if version else None,
         parent.role_id,
         parent.policy,
         "skill_gap_focus",

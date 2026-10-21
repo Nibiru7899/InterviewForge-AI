@@ -1,0 +1,13 @@
+# Isolated validation ports and volumes; does not touch the usual development stack.
+services:
+  db:
+    ports: !override ["55439:5432"]
+  backend:
+    ports: !override ["18039:8000"]
+    environment:
+      INTERVIEWFORGE_FERNET_KEY: lQbDbjIkdiHnODFTe3xfz_WKKlI70OhUo8s1y5v5eWU=
+      INTERVIEWFORGE_SESSION_SECRET: synthetic-validation-only-secret
+      INTERVIEWFORGE_ENVIRONMENT: development
+      INTERVIEWFORGE_DEEPSEEK_API_KEY: ""
+  frontend:
+    ports: !override ["15139:80"]

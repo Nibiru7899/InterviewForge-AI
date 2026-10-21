@@ -26,7 +26,10 @@ def _ineligibility(
     unmet = [
         item
         for item in question.prerequisites
-        if not state_by_competency.get(item) or not state_by_competency[item].evidence_count
+        if not state_by_competency.get(item)
+        or not state_by_competency[item].evidence_count
+        or (state_by_competency[item].mastery or 0) < 0.60
+        or (state_by_competency[item].uncertainty or 0) > 0.65
     ]
     return f"unmet_prerequisites:{','.join(unmet)}" if unmet else None
 

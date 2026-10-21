@@ -1,0 +1,521 @@
+[
+  {
+    "id": "fully_correct",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "unaddressed_criterion",
+    "answer": "A retry key identifies the payment.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "explicit_misconception",
+    "answer": "Retries always create a new payment even with the same key.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "contradicted",
+        "score": 0.1,
+        "quote": "Retries always create a new payment even with the same key.",
+        "start_offset": 0,
+        "end_offset": 59
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "ambiguous",
+    "answer": "It depends, I think it works.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "ambiguous",
+        "score": null,
+        "quote": "It depends, I think it works.",
+        "start_offset": 0,
+        "end_offset": 29
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0,
+    "expected": true
+  },
+  {
+    "id": "empty",
+    "answer": "",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0,
+    "expected": true
+  },
+  {
+    "id": "non_verbatim",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key uniquely identifies each payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "fabricated",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "I measured zero duplicate charges in production.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "unsupported_positive",
+    "answer": "A retry key identifies the payment.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": 1,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "unsupported_negative",
+    "answer": "A retry key identifies the payment.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": 0,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "wrong_offset",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 2,
+        "end_offset": 3
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "multiple_spans",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35,
+        "additional_evidence": [
+          {
+            "quote": "I would replay the request and assert a single charge.",
+            "start_offset": 76,
+            "end_offset": 130
+          }
+        ]
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "unknown_criterion",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "another-criterion",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "wrong_criterion_abstention",
+    "answer": "A retry key identifies the payment. Durable storage costs a database write. I would replay the request and assert a single charge.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 1,
+        "quote": "A retry key identifies the payment.",
+        "start_offset": 0,
+        "end_offset": 35
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "Durable storage costs a database write.",
+        "start_offset": 36,
+        "end_offset": 75
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "I would replay the request and assert a single charge.",
+        "start_offset": 76,
+        "end_offset": 130
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "partially_correct",
+    "answer": "A retry key identifies the request but I cannot explain persistence.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "partial",
+        "score": 0.55,
+        "quote": "A retry key identifies the request",
+        "start_offset": 0,
+        "end_offset": 34
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "contradictory_answer",
+    "answer": "The key is stored durably. The key is never stored.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "ambiguous",
+        "score": null,
+        "quote": "The key is stored durably. The key is never stored.",
+        "start_offset": 0,
+        "end_offset": 51
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0,
+    "expected": true
+  },
+  {
+    "id": "fully_incorrect",
+    "answer": "A fresh random key makes every retry safe. Durable writes have no latency cost. One HTTP 200 proves exactly one charge.",
+    "reliability": 0.8,
+    "expected": true,
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "contradicted",
+        "score": 0.1,
+        "quote": "A fresh random key makes every retry safe.",
+        "start_offset": 0,
+        "end_offset": 42
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "contradicted",
+        "score": 0.1,
+        "quote": "Durable writes have no latency cost.",
+        "start_offset": 43,
+        "end_offset": 79
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "contradicted",
+        "score": 0.1,
+        "quote": "One HTTP 200 proves exactly one charge.",
+        "start_offset": 80,
+        "end_offset": 119
+      }
+    ]
+  }
+]

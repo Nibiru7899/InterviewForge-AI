@@ -1,33 +1,65 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { api, type Consent, type LiveSession, type Progress, type Project, type Report, type Resume, type Role, type Session } from "./api";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type Consent, type LiveSession, type Progress, type Project, type Report, type Resume, type Role, type Session, type InterviewMode } from "./api";
+import { describeFailure, executeOperation, recoverOperation } from "./interviewOperations";
+import LiveInterview from "./LiveInterview";
+import RevisionView from "./RevisionView";
+import { Icon } from "./Icon";
+import ResumeWorkspace from "./ResumeWorkspace";
+import ResumeUploadView from "./ResumeIntake";
+import ReportView from "./ReportWorkspace";
+import PrivacySettings from "./PrivacySettings";
+import RoleView from "./AssessmentSetup";
+import AuthView from "./AuthView";
+import Dashboard from "./Dashboard";
+import ProductShell from "./ProductShell";
+import { useAppearance } from "./appearance";
+import SettingsWorkspace from "./SettingsWorkspace";
+import ProgressView from "./ProgressWorkspace";
+import LearningWorkspace from "./LearningWorkspace";
+import { LocalVoiceConsent } from "./VoiceAnswer";
+import { clearVoiceDrafts } from "./voiceDrafts";
+import { LearningReturnLink } from "./LearningExecution";
 
-type Screen = "auth" | "dashboard" | "resume" | "role" | "ready" | "live" | "report" | "progress" | "settings";
+type Screen = "auth" | "dashboard" | "resume" | "role" | "ready" | "live" | "report" | "progress" | "settings" | "revision" | "assessments";
 
 function route(): { screen: Screen; id?: string } {
   const match = location.pathname.match(/^\/sessions\/([^/]+)(?:\/(report))?$/);
   if (match) return { screen: match[2] ? "report" : "live", id: match[1] };
+  if (location.pathname.startsWith("/profile/")) return { screen: "resume" };
+  if (location.pathname === "/assessments") return { screen: "assessments" };
+  if (location.pathname === "/practice") return { screen: "revision" };
+  if (location.pathname === "/settings/account" || location.pathname === "/settings/appearance") return { screen: "settings" };
   if (location.pathname === "/resume") return { screen: "resume" };
   if (location.pathname === "/assessments/new") return { screen: "role" };
   if (location.pathname === "/progress") return { screen: "progress" };
+  if (location.pathname === "/revision") return { screen: "revision" };
   if (location.pathname === "/settings/privacy") return { screen: "settings" };
   return { screen: localStorage.getItem("interviewforge_token") ? "dashboard" : "auth" };
 }
 
+const screenTitles: Record<Screen, string> = { auth: "Welcome", dashboard: "Home", resume: "Profile", role: "New interview", ready: "Interview setup", live: "Interview", report: "Assessment report", progress: "Progress", settings: "Settings", revision: "Practice", assessments: "Assessments" };
+
 function App() {
+  const { appearance, setAppearance } = useAppearance();
   const [token, setToken] = useState(() => localStorage.getItem("interviewforge_token") ?? "");
   const initial = route();
   const [screen, setScreen] = useState<Screen>(initial.screen);
   const [email, setEmail] = useState("");
+  const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [processing, setProcessing] = useState("");
   const [resume, setResume] = useState<Resume | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
-  const [mode, setMode] = useState<"adaptive_role" | "project_deep_dive">("adaptive_role");
+  const [jobDescription, setJobDescription] = useState("");
+  const [jobTargetDigest, setJobTargetDigest] = useState("");
+  const [withoutResume, setWithoutResume] = useState(false);
+  const [mode, setMode] = useState<InterviewMode>("adaptive_role");
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -36,76 +68,279 @@ function App() {
   const [progress, setProgress] = useState<Progress[]>([]);
   const [consent, setConsent] = useState<Consent | null>(null);
 
+  const navigationEpoch = useRef(0);
+  const activeToken = useRef(token);
+  activeToken.current = token;
+  const sessionList = useRef(sessions);
+  sessionList.current = sessions;
+  const [routeRevision, setRouteRevision] = useState(0);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  useEffect(() => { document.title = `${screenTitles[screen]} · InterviewForge`; }, [screen]);
+  const [routeLoading, setRouteLoading] = useState(Boolean(initial.id) || initial.screen === "settings");
+  const [routeError, setRouteError] = useState("");
+  const syncRoute = useCallback(() => {
+    navigationEpoch.current += 1;
+    const current = route();
+    setScreen(current.screen); setRouteRevision((value) => value + 1);
+    setSession(null); setLive(null); setReport(null); setProgress([]);
+    setBusy(false); setProcessing(""); setNotice(""); setRouteError("");
+    setRouteLoading(Boolean(current.id) || current.screen === "progress" || current.screen === "settings");
+  }, []);
+
+  function routeGuard() {
+    const epoch = navigationEpoch.current, path = location.pathname, requestToken = token;
+    return () => navigationEpoch.current === epoch && location.pathname === path && activeToken.current === requestToken;
+  }
+
+  function navigatePath(path: string) { history.pushState({}, "", path); syncRoute(); }
+
   function navigate(next: Screen, id?: string) {
     const path = next === "dashboard" ? "/" : next === "role" ? "/assessments/new" : next === "settings" ? "/settings/privacy" : next === "report" ? `/sessions/${id}/report` : next === "live" ? `/sessions/${id}` : `/${next}`;
-    history.pushState({}, "", path); setScreen(next);
+    history.pushState({}, "", path); syncRoute();
   }
 
   const loadWorkspace = useCallback(async (activeToken = token) => {
     const [me, roleData, resumeData, sessionData, consentData] = await Promise.all([
       api.me(activeToken), api.roles(activeToken), api.resumes(activeToken), api.sessions(activeToken), api.consent(activeToken),
     ]);
-    const activeResume = resumeData[0] ?? null;
-    setEmail(me.email); setRoles(roleData); setResumes(resumeData); setResume(activeResume); setSessions(sessionData); setConsent(consentData);
-    if (activeResume?.is_confirmed) setProjects(await api.projects(activeToken, activeResume.id));
-    const current = route();
-    if (current.id) {
-      const found = sessionData.find((item) => item.id === current.id) ?? null; setSession(found);
-      if (current.screen === "report") setReport(await api.report(activeToken, current.id));
-      else if (found?.status === "ready") setScreen("ready");
-      else setLive(await api.liveInterview(activeToken, current.id));
-    }
-    if (current.screen === "progress") setProgress(await api.progress(activeToken));
+    const selectedResumeKey = `interviewforge:selected-resume:${me.email}`;
+    const savedResumeId = localStorage.getItem(selectedResumeKey);
+    const activeResume = resumeData.find((item) => item.id === savedResumeId) ?? resumeData[0] ?? null;
+    const projectData = activeResume?.is_confirmed ? await api.projects(activeToken, activeResume.id) : [];
+    if (localStorage.getItem("interviewforge_token") !== activeToken) return;
+    if (savedResumeId && activeResume?.id !== savedResumeId) setNotice("The previously selected resume is no longer available. Showing your latest resume.");
+    if (activeResume) localStorage.setItem(selectedResumeKey, activeResume.id);
+    if (sessionStorage.getItem("interviewforge:voice-owner") !== me.id) clearVoiceDrafts();
+    sessionStorage.setItem("interviewforge:voice-owner", me.id);
+    setUserId(me.id); setEmail(me.email); setRoles(roleData); setResumes(resumeData); setResume(activeResume); setSessions(sessionData); setConsent(consentData);
+    setProjects(projectData); setWorkspaceReady(true);
   }, [token]);
 
   useEffect(() => {
+    setWorkspaceReady(false);
+    setSessions([]); setResumes([]); setResume(null); setProjects([]); setConsent(null);
     if (!token) return;
     loadWorkspace().catch((error: Error) => {
-      if (localStorage.getItem("interviewforge_token")) setNotice(error.message);
+      if (localStorage.getItem("interviewforge_token") === token) {
+        setNotice(error.message); setRouteLoading(false);
+        if (route().id || route().screen === "settings") setRouteError(error.message);
+      }
     });
-    const unauthorized = () => { localStorage.removeItem("interviewforge_token"); setToken(""); setScreen("auth"); setNotice("Your session expired. Please sign in again."); };
-    const pop = () => setScreen(route().screen);
+    const unauthorized = () => { localStorage.removeItem("interviewforge_token"); clearVoiceDrafts(); activeToken.current = ""; setToken(""); syncRoute(); setScreen("auth"); setAuthMode("login"); setNotice("Your session expired. Please sign in again."); };
+    const pop = () => syncRoute();
     window.addEventListener("interviewforge:unauthorized", unauthorized); window.addEventListener("popstate", pop);
     return () => { window.removeEventListener("interviewforge:unauthorized", unauthorized); window.removeEventListener("popstate", pop); };
-  }, [token, loadWorkspace]);
+  }, [token, loadWorkspace, syncRoute]);
+
+  useEffect(() => {
+    if (!token || !workspaceReady) return;
+    const current = route(), path = location.pathname, epoch = navigationEpoch.current;
+    let active = true;
+    const valid = () => active && navigationEpoch.current === epoch && location.pathname === path && activeToken.current === token;
+    const status = (value: string) => { if (valid()) setProcessing(value); };
+    async function loadRoute() {
+      if (current.id) {
+        const id = current.id;
+        setRouteLoading(true);
+        const found = sessionList.current.find((item) => item.id === id) ?? await api.session(token, id);
+        if (!valid()) return;
+        if (current.screen === "report") {
+          const loaded = await api.report(token, id);
+          if (!valid()) return;
+          if (loaded.session_id !== id) throw new Error("The report did not match this session. Retry loading.");
+          setSession(found); setReport(loaded);
+        } else {
+          const operation = await api.currentOperation(token, id);
+          if (!valid()) return;
+          if (found.status === "ready" && !operation) { setSession(found); setScreen("ready"); }
+          else {
+            const restored = await recoverOperation(token, id, status);
+            if (!valid()) return;
+            if (restored.session_id !== id) throw new Error("The interview did not match this session. Retry loading.");
+            if (restored.status === "completed") { history.replaceState({}, "", `/sessions/${id}/report`); syncRoute(); return; }
+            setSession(found); setLive(restored); setScreen("live");
+          }
+        }
+      } else if (current.screen === "settings") {
+        const loaded = await api.consent(token);
+        if (valid()) setConsent(loaded);
+      } else if (current.screen === "progress") {
+        const loaded = await api.progress(token);
+        if (valid()) setProgress(loaded);
+      }
+    }
+    loadRoute().catch((error: Error) => { if (valid()) setRouteError(error.message); }).finally(() => {
+      if (valid()) { setRouteLoading(false); setProcessing(""); }
+    });
+    return () => { active = false; };
+  }, [token, workspaceReady, routeRevision, syncRoute]);
+
+  async function retryRoute() {
+    syncRoute();
+    if (workspaceReady) return;
+    const valid = routeGuard();
+    try { await loadWorkspace(); }
+    catch (error) { if (valid()) { setRouteLoading(false); setRouteError(error instanceof Error ? error.message : "Unable to load workspace"); } }
+  }
 
   const setupProgress = useMemo(() => resume?.is_confirmed ? 2 : resume ? 1 : 0, [resume]);
-  function openAssessment() { if (!resume?.is_confirmed) { setNotice("Start with your resume. Upload and confirm it before choosing a role."); navigate("resume"); } else navigate("role"); }
+  function openAssessment() { navigate("role"); }
 
   async function authenticate(event: FormEvent) { event.preventDefault(); setBusy(true); setNotice(""); try { const result = await api.login(email, password, authMode === "register"); localStorage.setItem("interviewforge_token", result.access_token); setToken(result.access_token); history.replaceState({}, "", "/"); setScreen("dashboard"); } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to sign in"); } finally { setBusy(false); } }
-  async function upload(file?: File) { if (!file) return; setBusy(true); try { const created = await api.uploadResume(token, file); setResume(created); setResumes((items) => [created, ...items]); setProjects([]); setSelectedProject(null); setNotice("New resume uploaded. Review and confirm it before starting an interview."); } catch (error) { setNotice(error instanceof Error ? error.message : "Upload failed"); } finally { setBusy(false); } }
-  async function chooseResume(item: Resume) { setResume(item); setSelectedProject(null); setProjects(item.is_confirmed ? await api.projects(token, item.id) : []); }
-  async function confirm() { if (!resume) return; setBusy(true); try { await api.confirmResume(token, resume.id, resume.redacted_text); const confirmed = { ...resume, is_confirmed: true }; setResume(confirmed); setResumes((items) => items.map((item) => item.id === confirmed.id ? confirmed : item)); setProjects(await api.projects(token, resume.id)); setNotice("Resume confirmed. Review a project if you want a project deep dive."); } catch (error) { setNotice(error instanceof Error ? error.message : "Confirmation failed"); } finally { setBusy(false); } }
-  async function saveProject(project: Project) { if (!resume) return; setBusy(true); try { const updated = await api.updateProject(token, resume.id, project); const confirmed = await api.confirmProject(token, resume.id, updated.id); setProjects((items) => items.map((item) => item.id === confirmed.id ? confirmed : item)); setSelectedProject(confirmed); setNotice("Project facts confirmed for interview grounding."); } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to confirm project"); } finally { setBusy(false); } }
-  async function extractProjects() { if (!resume?.is_confirmed) return; setBusy(true); try { const extracted = await api.extractProjects(token, resume.id); setProjects(extracted); setSelectedProject((current) => extracted.find((item) => item.id === current?.id) ?? null); setNotice(extracted.length ? "Project candidates refreshed. Review and confirm the one you want to discuss." : "No grounded projects were found. Check that your resume has a clear Projects section."); } catch (error) { setNotice(error instanceof Error ? error.message : "Project extraction failed"); } finally { setBusy(false); } }
-  async function createSession() { const roleId = mode === "adaptive_role" ? selectedRole?.id : undefined; if (!resume || (mode === "adaptive_role" && !roleId) || (mode === "project_deep_dive" && !selectedProject?.is_confirmed)) return; setBusy(true); try { const created = await api.createSession(token, roleId, resume.id, mode, selectedProject?.id); setSession(created); setSessions([created, ...sessions]); history.pushState({}, "", `/sessions/${created.id}`); setScreen("ready"); } catch (error) { setNotice(error instanceof Error ? error.message : "Session creation failed"); } finally { setBusy(false); } }
-  async function begin() { if (!session) return; setBusy(true); try { setLive(await api.startInterview(token, session.id)); navigate("live", session.id); } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to start"); } finally { setBusy(false); } }
-  async function openSession(item: Session) { setSession(item); setBusy(true); try { if (item.status === "completed") { setReport(await api.report(token, item.id)); navigate("report", item.id); } else if (item.status === "ready") { history.pushState({}, "", `/sessions/${item.id}`); setScreen("ready"); } else { setLive(await api.liveInterview(token, item.id)); navigate("live", item.id); } } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to restore session"); } finally { setBusy(false); } }
-  async function liveAction(action: "answer" | "pause" | "resume" | "finish", answer = "", key: string = crypto.randomUUID()) { if (!session) return false; setBusy(true); try { const next = action === "answer" ? await api.answerInterview(token, session.id, answer, key) : action === "pause" ? await api.pauseInterview(token, session.id) : action === "resume" ? await api.resumeInterview(token, session.id) : await api.finishInterview(token, session.id); setLive(next); if (next.status === "completed") { setReport(await api.report(token, session.id)); navigate("report", session.id); } return true; } catch (error) { const reason = error instanceof Error ? error.message : "Unable to update interview"; setNotice(action === "answer" ? `${reason}. Your answer is still here.` : reason); return false; } finally { setBusy(false); } }
+  async function upload(file?: File) {
+    if (!file) return;
+    // A completed request must not publish the previous account's data after sign-out.
+    const valid = routeGuard(); setBusy(true);
+    try {
+      const created = await api.uploadResume(token, file);
+      if (!valid()) return;
+      localStorage.setItem(`interviewforge:selected-resume:${email}`, created.id);
+      setResume(created); setResumes((items) => [created, ...items]); setProjects([]); setSelectedProject(null);
+      setNotice("New resume uploaded. Review and confirm it before starting an interview.");
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Upload failed"); }
+    finally { if (valid()) setBusy(false); }
+  }
+  async function chooseResume(item: Resume) {
+    const valid = routeGuard();
+    localStorage.setItem(`interviewforge:selected-resume:${email}`, item.id); setResume(item); setSelectedProject(null);
+    try {
+      const projectData = item.is_confirmed ? await api.projects(token, item.id) : [];
+      if (valid()) setProjects(projectData);
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Unable to load projects"); }
+  }
+  async function confirm() {
+    if (!resume) return;
+    const valid = routeGuard(); setBusy(true);
+    try {
+      await api.confirmResume(token, resume.id, resume.redacted_text);
+      if (!valid()) return;
+      const projectData = await api.projects(token, resume.id);
+      if (!valid()) return;
+      const confirmed = { ...resume, is_confirmed: true };
+      setResume(confirmed); setResumes((items) => items.map((item) => item.id === confirmed.id ? confirmed : item));
+      setProjects(projectData); setNotice("Resume confirmed. Review a project if you want a project deep dive.");
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Confirmation failed"); }
+    finally { if (valid()) setBusy(false); }
+  }
+  async function saveProject(project: Project) {
+    if (!resume) return false;
+    const valid = routeGuard(); setBusy(true);
+    try {
+      const updated = await api.updateProject(token, resume.id, project);
+      if (!valid()) return false;
+      const confirmed = await api.confirmProject(token, resume.id, updated.id);
+      if (!valid()) return false;
+      setProjects((items) => items.map((item) => item.id === confirmed.id ? confirmed : item));
+      setSelectedProject(confirmed); setNotice("Project facts confirmed for interview grounding."); return true;
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Unable to confirm project"); return false; }
+    finally { if (valid()) setBusy(false); }
+  }
+  async function extractProjects() {
+    if (!resume?.is_confirmed) return;
+    const valid = routeGuard(); setBusy(true);
+    try {
+      const extracted = await api.extractProjects(token, resume.id);
+      if (!valid()) return;
+      setProjects(extracted); setSelectedProject((current) => extracted.find((item) => item.id === current?.id) ?? null);
+      setNotice(extracted.length ? "Project candidates refreshed. Review and confirm the one you want to discuss." : "No grounded projects were found. Check that your resume has a clear Projects section.");
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Project extraction failed"); }
+    finally { if (valid()) setBusy(false); }
+  }
+  async function createSession() {
+    const roleId = mode !== "project_deep_dive" ? selectedRole?.id : undefined;
+    if ((!withoutResume && !resume?.is_confirmed) || (withoutResume && mode !== "adaptive_role") || (mode !== "project_deep_dive" && !roleId) || (mode !== "adaptive_role" && !selectedProject?.is_confirmed)) return;
+    const valid = routeGuard(); setBusy(true);
+    try {
+      const created = await api.createSession(token, roleId, withoutResume ? undefined : resume?.id, mode, mode !== "adaptive_role" ? selectedProject?.id : undefined, mode !== "project_deep_dive" ? jobDescription : undefined, mode !== "project_deep_dive" ? jobTargetDigest || undefined : undefined);
+      if (!valid()) return;
+      setSessions((items) => [created, ...items]); navigate("live", created.id);
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Session creation failed"); }
+    finally { if (valid()) setBusy(false); }
+  }
+  async function begin() { await liveAction("resume"); }
+  async function deleteSessions(ids: string[]) {
+    const valid = routeGuard(); let removed = 0; let failure = "";
+    for (const id of ids) {
+      try { await api.deleteSession(token, id); removed += 1; if (valid()) setSessions((items) => items.filter((item) => item.id !== id)); }
+      catch (error) { failure = error instanceof Error ? error.message : "Could not delete an interview."; }
+    }
+    if (valid()) setNotice(failure ? `${removed} deleted. ${failure}` : `${removed} interview${removed === 1 ? "" : "s"} deleted.`);
+  }
+  async function openSession(item: Session) { navigate(item.status === "completed" ? "report" : "live", item.id); }
+  async function liveAction(action: "answer" | "pause" | "resume" | "finish", answer = "", key: string = crypto.randomUUID()) {
+    const id = route().id;
+    if (!id || session?.id !== id) return false;
+    const valid = routeGuard(); setBusy(true); setNotice("");
+    const status = (value: string) => { if (valid()) setProcessing(value); };
+    try {
+      const next = action === "pause" ? await api.pauseInterview(token, id) : await executeOperation(token, id, action === "resume" ? "start" : action, action === "answer" ? answer : undefined, key, status);
+      if (!valid()) return false;
+      if (next.session_id !== id) throw new Error("The interview did not match this session. Reconnect to retry.");
+      if (next.status === "completed") navigate("report", id);
+      else { setLive(next); setScreen("live"); }
+      return true;
+    } catch (error) {
+      if (valid()) { const reason = describeFailure(error, "Unable to update interview"); setNotice(action === "answer" ? `${reason}. Your answer is still here.` : `${reason}.`); }
+      return false;
+    } finally { if (valid()) { setBusy(false); setProcessing(""); } }
+  }
 
-  if (!token) return <AuthView {...{ email, setEmail, password, setPassword, authMode, setAuthMode, authenticate, busy, notice }} />;
-  const enableHosted = async () => { if (!consent) return; setBusy(true); try { setConsent(await api.updateConsent(token, true, consent.long_term_memory)); setNotice("AI question generation and evidence evaluation are enabled."); } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to enable AI evaluation"); } finally { setBusy(false); } };
-  return <main className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">✦</span>InterviewForge</div><nav aria-label="Main navigation"><button className="nav-item" onClick={() => navigate("dashboard")}>⌂ Overview</button><button className="nav-item" onClick={() => navigate("resume")}>⌁ Resume</button><button className="nav-item" onClick={openAssessment}>＋ New assessment</button><button className="nav-item" onClick={async () => { setProgress(await api.progress(token)); navigate("progress"); }}>↗ Progress</button><button className="nav-item" onClick={() => navigate("settings")}>⚙ Privacy</button></nav><div className="sidebar-foot"><span><i className="secure-dot" />Private workspace</span><button className="text-button" onClick={() => { localStorage.removeItem("interviewforge_token"); setToken(""); navigate("auth"); }}>Sign out</button></div></aside><section className="workspace"><header className="topbar"><div><p className="eyebrow">INTERVIEWFORGE</p><h1>{screen === "live" ? "Focused practice" : screen === "report" ? "Evidence-backed report" : "Build stronger interview evidence."}</h1></div><div className="avatar">{email[0]?.toUpperCase() ?? "U"}</div></header>{notice && <div className="notice" role="status">{notice}</div>}{screen === "dashboard" && <Dashboard setupProgress={setupProgress} sessions={sessions} onResume={() => navigate("resume")} onRole={openAssessment} onSession={openSession} />}{screen === "resume" && <ResumeView resume={resume} resumes={resumes} busy={busy} onSelect={chooseResume} onUpload={upload} onConfirm={confirm} onText={(text) => resume && setResume({ ...resume, redacted_text: text })} />}{screen === "role" && <RoleView roles={roles} selected={selectedRole} mode={mode} projects={projects} selectedProject={selectedProject} busy={busy} hostedEnabled={Boolean(consent?.hosted_processing)} onEnableHosted={enableHosted} onSelect={setSelectedRole} onMode={(next) => { setMode(next); if (next === "project_deep_dive") setSelectedRole(null); }} onProject={setSelectedProject} onSaveProject={saveProject} onExtract={extractProjects} onCreate={createSession} />}{screen === "ready" && session && <ReadyView session={session} busy={busy} hostedEnabled={Boolean(consent?.hosted_processing)} onEnableHosted={enableHosted} onBegin={begin} />}{screen === "live" && live && session && <LiveInterview live={live} busy={busy} onAction={liveAction} onClarify={(text) => api.clarify(token, session.id, text)} />}{screen === "report" && report && <ReportView report={report} />}{screen === "progress" && <ProgressView items={progress} />}{screen === "settings" && consent && <SettingsView consent={consent} busy={busy} onSave={async (hosted, memory) => setConsent(await api.updateConsent(token, hosted, memory))} onExport={async () => downloadExport(await api.exportData(token))} onDelete={async (value) => { await api.deleteAccount(token, value); localStorage.removeItem("interviewforge_token"); setToken(""); }} />}</section></main>;
+  async function reconnect() {
+    const id = route().id;
+    if (!id || session?.id !== id) return;
+    const valid = routeGuard();
+    setBusy(true); setNotice("");
+    try {
+      const restored = await recoverOperation(token, id, (value) => { if (valid()) setProcessing(value); }, true);
+      if (!valid()) return;
+      if (restored.session_id !== id) throw new Error("The interview did not match this session. Retry loading.");
+      setLive(restored);
+      if (restored.status === "completed") navigate("report", id);
+      else setScreen("live");
+    } catch (error) { if (valid()) setNotice(`${describeFailure(error, "Unable to reconnect")}.`); }
+    finally { if (valid()) { setBusy(false); setProcessing(""); } }
+  }
+
+  async function practiceGap(competencyId: string) {
+    const id = route().id;
+    if (!id || report?.session_id !== id) return;
+    const valid = routeGuard(); setBusy(true);
+    try {
+      const created = await api.practiceGap(token, id, competencyId);
+      if (valid()) { setSessions((items) => [created, ...items]); navigate("live", created.id); }
+    } catch (error) { if (valid()) setNotice(error instanceof Error ? error.message : "Unable to start practice"); }
+    finally { if (valid()) setBusy(false); }
+  }
+
+  async function clarifyQuestion(text: string) {
+    const id = route().id;
+    if (!id || session?.id !== id) return { clarification: "" };
+    const valid = routeGuard();
+    const result = await api.clarify(token, id, text);
+    return valid() ? result : { clarification: "" };
+  }
+
+  if (!token) return <AuthView {...{ email, setEmail, password, setPassword, authMode, setAuthMode: (value) => { setAuthMode(value); setNotice(""); }, authenticate, busy, notice }} />;
+  const enableHosted = async () => { if (!consent) return; setBusy(true); try { setConsent(await api.updateConsent(token, true, consent.long_term_memory, consent.revision)); setNotice("AI question generation and evidence evaluation are enabled."); } catch (error) { setNotice(error instanceof Error ? error.message : "Unable to enable AI evaluation"); } finally { setBusy(false); } };
+  const operationStatus = <div className="operation-status">{processing && <p role="status">{processing} Your place is saved.</p>}{session && (screen === "ready" || screen === "live") && <button className="text-button" disabled={busy} onClick={reconnect}>Reconnect / retry processing</button>}</div>;
+  return <ProductShell screen={screen} title={screenTitles[screen]} email={email} onPath={navigatePath} onSignOut={() => { localStorage.removeItem("interviewforge_token"); clearVoiceDrafts(); activeToken.current = ""; setToken(""); navigate("auth"); }} commands={[{ label: "Home", action: () => navigate("dashboard") }, { label: "Profile", action: () => navigatePath("/profile/resume") }, { label: "Resume", action: () => navigatePath("/profile/resume") }, { label: "Skills", action: () => navigatePath("/profile/skills") }, { label: "Projects", action: () => navigatePath("/profile/projects") }, { label: "New interview", action: openAssessment }, { label: "Assessments", action: () => navigate("assessments") }, { label: "Progress", action: () => navigate("progress") }, { label: "Practice", action: () => navigate("revision") }, { label: "Privacy", action: () => navigate("settings") }]} >{notice && <div className="notice" role="status">{notice}</div>}{routeLoading ? <p role="status">{screen === "settings" ? "Loading privacy preferences…" : "Loading session…"}</p> : routeError ? <section role="alert"><p>{routeError}</p><button className="secondary" onClick={retryRoute}>Retry loading</button></section> : <>{operationStatus}{(screen === "dashboard" || screen === "assessments") && <Dashboard key={routeRevision} view={screen === "dashboard" ? "home" : "history"} projects={projects} hosted={Boolean(consent?.hosted_processing)} onHistory={() => navigate("assessments")} setupProgress={setupProgress} resume={resume} sessions={sessions} onResume={() => navigate("resume")} onRole={openAssessment} onSession={openSession} onDelete={deleteSessions} />}{screen === "resume" && <ResumeView section={location.pathname.split("/")[2]} onProjects={setProjects} resume={resume} resumes={resumes} busy={busy} onSelect={chooseResume} onUpload={upload} onConfirm={confirm} onText={(text) => resume && setResume({ ...resume, redacted_text: text })} onContinue={openAssessment} />}{screen === "role" && <RoleView resumes={resumes} resume={resume} onResume={chooseResume} roles={roles} jobDescription={jobDescription} onJobDescription={(text) => { setJobDescription(text); setJobTargetDigest(""); }} jobTargetDigest={jobTargetDigest} onJobConfirm={setJobTargetDigest} withoutResume={withoutResume} onWithoutResume={setWithoutResume} selected={selectedRole} mode={mode} projects={projects} selectedProject={selectedProject} busy={busy} hostedEnabled={Boolean(consent?.hosted_processing)} onEnableHosted={enableHosted} onSelect={(role) => { setSelectedRole(role); setJobTargetDigest(""); }} onMode={(next) => { setMode(next); if (next !== "adaptive_role") setWithoutResume(false); if (next === "project_deep_dive") setSelectedRole(null); }} onProject={setSelectedProject} onSaveProject={saveProject} onExtract={extractProjects} onCreate={createSession} />}{screen === "ready" && session && <ReadyView token={token} session={session} busy={busy} hostedEnabled={Boolean(consent?.hosted_processing)} onEnableHosted={enableHosted} onBegin={begin} />}{screen === "live" && live && session && <LiveInterview userId={userId} hostedEnabled={Boolean(consent?.hosted_processing)} onEnableHosted={enableHosted} key={`${live.session_id}:${live.turn?.id ?? "pending"}`} live={live} busy={busy} onAction={liveAction} onClarify={clarifyQuestion} />}{screen === "report" && report && <LearningReturnLink token={token} sessionId={report.session_id} />}{screen === "report" && report && <ReportView report={report} onPractice={practiceGap} />}{screen === "progress" && <LearningWorkspace token={token} roles={roles} sessions={sessions} />}{screen === "progress" && <ProgressView roles={roles} items={progress} memoryEnabled={Boolean(consent?.long_term_memory)} onPrivacy={() => navigate("settings")} onPractice={openAssessment} />}{screen === "revision" && <LearningWorkspace token={token} roles={roles} sessions={sessions} />}{screen === "revision" && <RevisionView key={routeRevision} token={token} sessions={sessions} roles={roles} projects={projects} />}{screen === "settings" && consent && <SettingsWorkspace email={email} appearance={appearance} onAppearance={setAppearance} onPath={navigatePath}><PrivacySettings consent={consent} busy={busy} onSave={async (hosted, memory, revision) => { const valid = routeGuard(); const saved = await api.updateConsent(token, hosted, memory, revision); if (valid()) setConsent(saved); return saved; }} onReload={async () => { const valid = routeGuard(); const saved = await api.consent(token); if (valid()) setConsent(saved); return saved; }} onExport={async () => downloadExport(await api.exportData(token))} onDelete={async (value) => { await api.deleteAccount(token, value); localStorage.removeItem("interviewforge_token"); clearVoiceDrafts(); setToken(""); }} /><LocalVoiceConsent /></SettingsWorkspace>}</>}</ProductShell>;
 }
 
-function AuthView(props: { email: string; setEmail: (v: string) => void; password: string; setPassword: (v: string) => void; authMode: "login" | "register"; setAuthMode: (v: "login" | "register") => void; authenticate: (e: FormEvent) => Promise<void>; busy: boolean; notice: string }) { return <main className="auth-layout"><section className="auth-copy"><div className="brand"><span className="brand-mark">✦</span>InterviewForge</div><div><p className="eyebrow">EVIDENCE-LED PREPARATION</p><h1>Practice with purpose,<br />not just prompts.</h1><p>Private, resume-aware interviews with evidence-backed reports.</p></div></section><section className="auth-card"><p className="eyebrow">WELCOME</p><h2>{props.authMode === "register" ? "Create your workspace" : "Welcome back"}</h2>{props.notice && <div className="notice">{props.notice}</div>}<form onSubmit={props.authenticate}><label>Email<input type="email" value={props.email} onChange={(e) => props.setEmail(e.target.value)} required /></label><label>Password<input type="password" minLength={12} value={props.password} onChange={(e) => props.setPassword(e.target.value)} required /></label><button className="primary" disabled={props.busy}>{props.busy ? "Please wait…" : props.authMode === "register" ? "Create account" : "Sign in"}</button></form><button className="text-button" onClick={() => props.setAuthMode(props.authMode === "register" ? "login" : "register")}>{props.authMode === "register" ? "Already have an account? Sign in" : "New here? Create an account"}</button></section></main>; }
-function Dashboard({ setupProgress, sessions, onResume, onRole, onSession }: { setupProgress: number; sessions: Session[]; onResume: () => void; onRole: () => void; onSession: (s: Session) => void }) { return <div className="content-grid"><section className="hero-card"><p className="eyebrow">YOUR WORKSPACE</p><h2>Turn experience into focused practice.</h2><p>Complete a structured interview and receive a report only after the session ends.</p><div className="hero-actions"><button className="primary" onClick={onResume}>Set up resume</button><button className="secondary" onClick={onRole}>Start assessment</button></div></section><section className="setup-card"><p className="eyebrow">SETUP</p><h2>{setupProgress}/2 ready</h2><div className="step">Confirmed resume context</div><div className="step">Choose role or project practice</div></section><section className="session-list"><p className="eyebrow">RECENT SESSIONS</p>{sessions.length ? sessions.map((item) => <button className="session-row" key={item.id} onClick={() => onSession(item)}><span><strong>{item.display_title ?? item.project_name ?? item.role_name}</strong><small>{new Date(item.created_at).toLocaleDateString()}</small></span><span className="neutral-pill">{item.status === "completed" ? "View report" : item.status === "ready" ? "Start" : "Continue"}</span></button>) : <p className="muted">No sessions yet.</p>}</section></div>; }
-function ResumeView({ resume, resumes, busy, onSelect, onUpload, onConfirm, onText }: { resume: Resume | null; resumes: Resume[]; busy: boolean; onSelect: (resume: Resume) => Promise<void>; onUpload: (f?: File) => Promise<void>; onConfirm: () => Promise<void>; onText: (v: string) => void }) { return <section className="form-layout"><div><p className="eyebrow">RESUME CONTEXT</p><h2>Upload or choose the resume to use.</h2><label className="upload-zone compact"><input aria-label="Upload resume" type="file" accept=".pdf,.docx" onChange={(e) => { onUpload(e.target.files?.[0]); e.currentTarget.value = ""; }} /><span className="upload-icon">↑</span><strong>{resume ? "Upload a newer resume" : "Choose a PDF or DOCX"}</strong><small>Your earlier resumes and sessions stay available.</small></label>{resumes.length > 1 && <div className="resume-history"><p className="eyebrow">YOUR RESUMES</p>{resumes.map((item) => <button key={item.id} className={item.id === resume?.id ? "session-row selected" : "session-row"} onClick={() => onSelect(item)}><span><strong>{item.original_filename}</strong><small>{item.is_confirmed ? "Confirmed" : "Needs review"}</small></span><span>{item.id === resume?.id ? "Using" : "Use"}</span></button>)}</div>}{resume && <div className="review-card"><div className="file-row"><div><strong>{resume.original_filename}</strong><p>Redacted review copy</p></div><span className="neutral-pill">{resume.is_confirmed ? "Confirmed" : "Review needed"}</span></div><label>Redacted content<textarea rows={14} value={resume.redacted_text} disabled={resume.is_confirmed} onChange={(e) => onText(e.target.value)} /></label>{!resume.is_confirmed && <button className="primary" disabled={busy} onClick={onConfirm}>Confirm this version</button>}</div>}</div><aside className="quiet-note"><span>✦</span><h3>Your context stays yours.</h3><p>Uploading a replacement does not delete old sessions. Resume claims guide relevance, never mastery.</p></aside></section>; }
-function RoleView(props: { roles: Role[]; selected: Role | null; mode: "adaptive_role" | "project_deep_dive"; projects: Project[]; selectedProject: Project | null; busy: boolean; hostedEnabled: boolean; onEnableHosted: () => Promise<void>; onSelect: (r: Role) => void; onMode: (mode: "adaptive_role" | "project_deep_dive") => void; onProject: (project: Project) => void; onSaveProject: (project: Project) => Promise<void>; onExtract: () => Promise<void>; onCreate: () => Promise<void> }) {
-  const ready = props.mode === "project_deep_dive" ? Boolean(props.selectedProject?.is_confirmed) : Boolean(props.selected);
-  return <section><p className="eyebrow">INTERVIEW SETUP</p><h2>Choose what you want to practice.</h2>{!props.hostedEnabled && <div className="notice" role="alert"><strong>Enable AI before starting an assessed interview.</strong> Otherwise your answers cannot be evaluated and the report will only say “not assessed.” <button className="secondary" disabled={props.busy} onClick={props.onEnableHosted}>Enable AI evaluation</button></div>}<div className="mode-grid"><button className={props.mode === "adaptive_role" ? "mode-card selected" : "mode-card"} onClick={() => props.onMode("adaptive_role")}><strong>Adaptive role interview</strong><span>Measures evidence against the selected role and produces role skill gaps.</span><small>12 questions · 45 active minutes</small></button><button className={props.mode === "project_deep_dive" ? "mode-card selected" : "mode-card"} onClick={() => props.onMode("project_deep_dive")}><strong>Project deep dive</strong><span>Only questions grounded in one confirmed project. No role required.</span><small>4–7 questions · 25 active minutes</small></button></div>{props.mode === "adaptive_role" ? <div className="role-grid">{props.roles.map((role) => <button className={props.selected?.id === role.id ? "role-card selected" : "role-card"} key={role.id} onClick={() => props.onSelect(role)}><span className="role-index">0{props.roles.indexOf(role) + 1}</span><h3>{role.name}</h3><p>{role.competencies.length} competencies · {role.version}</p></button>)}</div> : <div className="project-list"><div className="section-heading"><div><p className="eyebrow">SELECT A CONFIRMED PROJECT</p><h3>The interview will stay inside these claims.</h3><p className="muted">It adapts across ownership, architecture, technical depth, decisions, debugging, and validation.</p></div><button className="secondary" disabled={props.busy} onClick={props.onExtract}>Re-scan projects</button></div>{props.projects.map((project) => <ProjectCard key={project.id} project={project} selected={props.selectedProject?.id === project.id} busy={props.busy} onSelect={props.onProject} onSave={props.onSaveProject} />)}{!props.projects.length && <p className="muted">No grounded project was found. Re-scan with hosted processing enabled or add a clear Projects section to the resume.</p>}</div>}<div className="action-row"><span>{props.mode === "project_deep_dive" ? props.selectedProject?.name ?? "Select and confirm a project" : props.selected?.name ?? "Select a role"}</span><button className="primary" disabled={!ready || props.busy || !props.hostedEnabled} onClick={props.onCreate}>Create session</button></div></section>;
+function ResumeView(props: Parameters<typeof ResumeUploadView>[0]) {
+  const { resume, resumes, busy, onSelect, onUpload } = props;
+  if (!resume?.is_confirmed) return <ResumeUploadView {...props} />;
+  return <section>
+    <div className="resume-toolbar">
+      <div className="resume-title"><Icon name="resume" /><div><h2>{resume.original_filename}</h2><span className="resume-confirmed"><Icon name="check" />Resume text confirmed</span></div></div>
+      {resumes.length > 1 && <label>Choose resume<select value={resume.id} onChange={(event) => { const selected = resumes.find((item) => item.id === event.target.value); if (selected) onSelect(selected); }}>{resumes.map((item) => <option value={item.id} key={item.id}>{item.original_filename}{item.is_confirmed ? "" : " · needs review"}</option>)}</select></label>}
+      <label className="secondary resume-upload-button">Upload a newer resume<input aria-label="Upload resume" type="file" accept=".pdf,.docx" disabled={busy} onChange={(event) => { onUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+      <button className="secondary" aria-label="Continue to interview setup" disabled={props.busy} onClick={props.onContinue}>Interview setup<Icon name="arrow" /></button>
+    </div>
+    <ResumeWorkspace section={props.section} onProjectsChange={props.onProjects} key={resume.id} token={localStorage.getItem("interviewforge_token") ?? ""} resumeId={resume.id} />
+  </section>;
 }
-
-function ProjectCard({ project, selected, busy, onSelect, onSave }: { project: Project; selected: boolean; busy: boolean; onSelect: (project: Project) => void; onSave: (project: Project) => Promise<void> }) {
-  const [draft, setDraft] = useState(project);
-  return <article className={selected ? "project-card selected" : "project-card"}><button className="project-select" onClick={() => project.is_confirmed && onSelect(project)}><strong>{draft.name}</strong><span className="neutral-pill">{project.is_confirmed ? "Confirmed" : "Review needed"}</span></button><label>Project name<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value, is_confirmed: false })} /></label><label>Description<textarea rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value, is_confirmed: false })} /></label><label>Your contribution<textarea rows={3} value={draft.contribution} onChange={(event) => setDraft({ ...draft, contribution: event.target.value, is_confirmed: false })} /></label><label>Architecture<textarea rows={3} value={draft.architecture} onChange={(event) => setDraft({ ...draft, architecture: event.target.value, is_confirmed: false })} /></label><button className="secondary" disabled={busy || !draft.name.trim()} onClick={() => onSave(draft)}>Save and confirm facts</button></article>;
-}
-function ReadyView({ session, busy, hostedEnabled, onEnableHosted, onBegin }: { session: Session; busy: boolean; hostedEnabled: boolean; onEnableHosted: () => Promise<void>; onBegin: () => Promise<void> }) { const project = session.mode === "project_deep_dive"; const focused = session.mode === "skill_gap_focus"; return <section className="ready-card"><div className="ready-icon">✓</div><p className="eyebrow">{focused ? "FOCUSED SKILL PRACTICE" : project ? "PROJECT DEEP DIVE" : "ADAPTIVE ROLE INTERVIEW"}</p><h2>{session.display_title}</h2><p>{project ? "4–7" : `Up to ${focused ? 5 : 12}`} questions · {focused ? 20 : project ? 25 : 45} active minutes · each follow-up responds to validated evidence</p>{!hostedEnabled && <div className="notice" role="alert"><strong>AI evaluation is off.</strong> Without it, answers cannot produce evidence or skill-gap results.<button className="secondary" disabled={busy} onClick={onEnableHosted}>Enable AI evaluation</button></div>}<button className="primary begin-button" disabled={busy || !hostedEnabled} onClick={onBegin}>Begin interview</button></section>; }
-function LiveInterview({ live, busy, onAction, onClarify }: { live: LiveSession; busy: boolean; onAction: (a: "answer" | "pause" | "resume" | "finish", answer?: string, key?: string) => Promise<boolean>; onClarify: (text: string) => Promise<{ clarification: string }> }) { const draftKey = `interviewforge:draft:${live.session_id}`; const [answer, setAnswer] = useState(() => sessionStorage.getItem(draftKey) ?? ""); const [key, setKey] = useState(crypto.randomUUID()); const [clarification, setClarification] = useState(""); const minutes = Math.max(0, Math.ceil((live.time_budget_seconds - live.elapsed_seconds) / 60)); useEffect(() => { sessionStorage.setItem(draftKey, answer); }, [answer, draftKey]); if (live.status === "paused") return <div className="paused-card"><p className="eyebrow">PAUSED</p><h2>Your place and answer draft are saved.</h2><button className="primary" onClick={() => onAction("resume")}>Resume</button></div>; return <section className="interview-layout"><header className="interview-meta"><strong>Question {live.question_number} of {live.question_budget}</strong><span>{live.project_name ? `${live.project_name} · ` : ""}{minutes} active min remaining</span></header>{live.generation_state === "standard_fallback" && <p className="fallback-note">Using a standard question while dynamic generation is unavailable.</p>}{live.turn && <><article className="question-card"><p className="eyebrow">{live.turn.category}</p><h2>{live.turn.question}</h2>{clarification && <p className="clarification">{clarification}</p>}<button className="text-button" onClick={async () => setClarification((await onClarify("Please restate the question without revealing the rubric.")).clarification)}>Clarify question</button></article><label className="answer-box">Your answer<textarea rows={9} value={answer} onChange={(event) => setAnswer(event.target.value)} /></label><div className="live-actions"><button className="secondary" disabled={busy} onClick={() => onAction("pause")}>Pause</button><button className="text-button" disabled={busy} onClick={() => confirm("Finish this session now?") && onAction("finish")}>Finish</button><button className="primary" disabled={busy || !answer.trim()} onClick={async () => { if (await onAction("answer", answer, key)) { setAnswer(""); sessionStorage.removeItem(draftKey); setKey(crypto.randomUUID()); setClarification(""); } }}>{busy ? "Evaluating and preparing next…" : "Submit answer"}</button></div></>}</section>; }
-type SkillGap = { competency_id: string; name: string; kind: string; priority: number; evidence: string[]; detected_gaps: string[]; misconceptions: string[]; contradictions: string[]; practice_objectives: string[]; readiness_criteria: string; project_specific: boolean };
-function ReportView({ report }: { report: Report }) { const gaps = report.skill_gaps as unknown as SkillGap[]; const limitations = report.coverage_limitations as unknown as { competency_id: string; name: string; reason: string }[]; const projectMode = report.mode === "project_deep_dive"; async function practice(competencyId: string) { const token = localStorage.getItem("interviewforge_token"); if (!token) return; const session = await api.practiceGap(token, report.session_id, competencyId); location.href = `/sessions/${session.id}`; } return <section><p className="eyebrow">{projectMode ? "PROJECT DEEP-DIVE REPORT" : "ROLE ASSESSMENT REPORT"}</p><h2>{report.display_title}</h2><div className="report-narrative">{report.narrative}</div><section className="gap-section"><p className="eyebrow">{projectMode ? "PROJECT DIMENSION GAPS" : "SKILL GAPS"}</p><h2>{projectMode ? "What to strengthen in this project story." : "Turn evidence into your next practice."}</h2>{gaps.length ? <div className="gap-grid">{gaps.map((gap) => <article className="gap-card" key={gap.competency_id}><div className="gap-heading"><span className={`status ${gap.kind}`}>{gap.kind.replaceAll("_", " ")}</span>{gap.project_specific && <span className="neutral-pill">Project evidence</span>}</div><h3>{gap.name}</h3>{gap.detected_gaps.map((item) => <p key={item}>{item}</p>)}{gap.evidence.map((item) => <blockquote key={item}>{item}</blockquote>)}<h4>Practice next</h4><ul>{gap.practice_objectives.map((item) => <li key={item}>{item}</li>)}</ul><small>{gap.readiness_criteria}</small>{!projectMode && <button className="primary" onClick={() => practice(gap.competency_id)}>Practice this gap</button>}</article>)}</div> : <p className="muted">No well-supported gap was found in the available evidence.</p>}{limitations.length > 0 && <details className="coverage-note"><summary>Insufficient or missing evidence ({limitations.length})</summary>{limitations.map((item) => <p key={item.competency_id}><strong>{item.name}:</strong> {item.reason}</p>)}</details>}</section><div className="report-grid">{report.competencies.map((item) => <article className="report-card" key={item.competency_id}><span className={`status ${item.status}`}>{item.status.replaceAll("_", " ")}</span><h3>{item.name}</h3><p>{item.evidence_count} evidence item{item.evidence_count === 1 ? "" : "s"} · {item.independent_evidence_count} independent</p>{!projectMode && item.target_mastery != null && <p>Required {Math.round(item.target_mastery * 100)}% · estimated {Math.round(item.mastery * 100)}% · confidence {Math.round(item.confidence * 100)}%</p>}{!projectMode && item.reliable_gap != null && item.reliable_gap > 0 && <p className="practice">Reliable weighted gap: {Math.round(item.reliable_gap * 100)}%</p>}{item.evidence_summary.map((summary) => <blockquote key={summary}>{summary}</blockquote>)}{item.misconceptions.map((note) => <small key={note}>{note}</small>)}<p className="practice">Next: {item.next_practice}</p></article>)}</div></section>; }
-function ProgressView({ items }: { items: Progress[] }) { return <section><p className="eyebrow">CONSENTED HISTORY</p><h2>Progress across sessions</h2>{items.length ? <div className="report-grid">{items.map((item) => <article className="report-card" key={`${item.role_id}-${item.competency_id}`}><span className={`status ${item.status}`}>{item.status.replaceAll("_", " ")}</span><h3>{item.competency_id.replaceAll(".", " · ")}</h3><p>{item.evidence_sessions} completed session{item.evidence_sessions === 1 ? "" : "s"}</p></article>)}</div> : <p className="muted">Enable progress memory before completing a session to build history.</p>}</section>; }
-function SettingsView({ consent, busy, onSave, onExport, onDelete }: { consent: Consent; busy: boolean; onSave: (h: boolean, m: boolean) => Promise<void>; onExport: () => Promise<void>; onDelete: (p: string) => Promise<void> }) { const [hosted, setHosted] = useState(consent.hosted_processing); const [memory, setMemory] = useState(consent.long_term_memory); const [deletePassword, setDeletePassword] = useState(""); return <section className="settings-card"><p className="eyebrow">PRIVACY</p><h2>Your data controls</h2><label className="toggle-row"><input type="checkbox" checked={hosted} onChange={(e) => setHosted(e.target.checked)} /><span><strong>Use hosted free models</strong><small>Only redacted, minimum-required context is sent.</small></span></label><label className="toggle-row"><input type="checkbox" checked={memory} onChange={(e) => setMemory(e.target.checked)} /><span><strong>Remember validated progress</strong><small>Stores summaries, never raw answers.</small></span></label><button className="primary" disabled={busy} onClick={() => onSave(hosted, memory)}>Save preferences</button><hr /><button className="secondary" onClick={onExport}>Export my data</button><div className="danger-zone"><h3>Delete account</h3><input type="password" placeholder="Confirm your password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} /><button className="danger" disabled={deletePassword.length < 12} onClick={() => confirm("Permanently delete your account and all data?") && onDelete(deletePassword)}>Delete permanently</button></div></section>; }
+function ReadyView({ token, session, busy, hostedEnabled, onEnableHosted, onBegin }: { token: string; session: Session; busy: boolean; hostedEnabled: boolean; onEnableHosted: () => Promise<void>; onBegin: () => Promise<void> }) { const [learningPurpose, setLearningPurpose] = useState(""); useEffect(() => { let valid = true; api.learningOrigin(token, session.id).then((origin) => { if (valid) setLearningPurpose(origin?.purpose ?? ""); }).catch(() => {}); return () => { valid = false; }; }, [token, session.id]); const project = session.mode === "project_deep_dive"; const focused = session.mode === "skill_gap_focus"; const combined = session.mode === "combined_adaptive"; return <section className="ready-card"><div className="ready-icon">✓</div><p className="context-label">{learningPurpose ? learningPurpose.replaceAll("_", " ").toUpperCase() : focused ? "FOCUSED SKILL PRACTICE" : project ? "PROJECT DEEP DIVE" : combined ? "COMBINED ADAPTIVE INTERVIEW" : "ADAPTIVE ROLE INTERVIEW"}</p><h2>{session.display_title}</h2><p>{learningPurpose ? "Up to 4" : project ? "4–7" : `Up to ${focused ? 5 : 12}`} questions · {learningPurpose ? 12 : focused ? 20 : project ? 25 : 45} active minutes · each follow-up responds to validated evidence</p>{!hostedEnabled && <div className="notice" role="alert"><strong>AI evaluation is off.</strong> Without it, answers cannot produce evidence or skill-gap results.<button className="secondary" disabled={busy} onClick={onEnableHosted}>Enable AI evaluation</button></div>}<button className="primary begin-button" disabled={busy || !hostedEnabled} onClick={onBegin}>Begin interview</button></section>; }
 function downloadExport(data: Record<string, unknown>) { const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "interviewforge-export.json"; anchor.click(); URL.revokeObjectURL(url); }
 
 export default App;
+

@@ -5,12 +5,15 @@ from app.main import app
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
+from tests.metered_transport import metered_adapter  # noqa: F401
+
 
 @pytest.fixture(autouse=True)
 def isolated_database(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("INTERVIEWFORGE_FERNET_KEY", "lQbDbjIkdiHnODFTe3xfz_WKKlI70OhUo8s1y5v5eWU=")
     monkeypatch.setenv("INTERVIEWFORGE_SESSION_SECRET", "isolated-test-secret")
-    monkeypatch.setenv("INTERVIEWFORGE_OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("INTERVIEWFORGE_DEEPSEEK_API_KEY", "")
+    monkeypatch.setenv("INTERVIEWFORGE_ALLOW_PAID_MODELS", "true")
     get_settings.cache_clear()
     test_engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", future=True)
     SessionLocal.configure(bind=test_engine)

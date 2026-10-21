@@ -1,0 +1,201 @@
+[
+  {
+    "id": "holdout_complete",
+    "answer": "A unique key deduplicates the charge. An extra lookup adds latency. Send the same request twice and count persisted charges.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A unique key deduplicates the charge.",
+        "start_offset": 0,
+        "end_offset": 37
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "An extra lookup adds latency.",
+        "start_offset": 38,
+        "end_offset": 67
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.85,
+        "quote": "Send the same request twice and count persisted charges.",
+        "start_offset": 68,
+        "end_offset": 124
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "holdout_missing",
+    "answer": "Persist the request identifier before responding.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.85,
+        "quote": "Persist the request identifier before responding.",
+        "start_offset": 0,
+        "end_offset": 49
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "holdout_wrong",
+    "answer": "A fresh random key on every retry prevents duplicate charges.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "contradicted",
+        "score": 0.15,
+        "quote": "A fresh random key on every retry prevents duplicate charges.",
+        "start_offset": 0,
+        "end_offset": 61
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0.8,
+    "expected": true
+  },
+  {
+    "id": "holdout_unclear",
+    "answer": "Probably some cache handles everything.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "ambiguous",
+        "score": null,
+        "quote": "Probably some cache handles everything.",
+        "start_offset": 0,
+        "end_offset": 39
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "unobserved",
+        "score": null,
+        "quote": "",
+        "start_offset": 0,
+        "end_offset": 0
+      }
+    ],
+    "reliability": 0,
+    "expected": true
+  },
+  {
+    "id": "holdout_fabricated",
+    "answer": "A unique key deduplicates the charge. An extra lookup adds latency. Send the same request twice and count persisted charges.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A unique key deduplicates the charge.",
+        "start_offset": 0,
+        "end_offset": 37
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "An extra lookup adds latency.",
+        "start_offset": 38,
+        "end_offset": 67
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.85,
+        "quote": "We tested ten million requests.",
+        "start_offset": 68,
+        "end_offset": 124
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  },
+  {
+    "id": "holdout_additional_fabricated",
+    "answer": "A unique key deduplicates the charge. An extra lookup adds latency. Send the same request twice and count persisted charges.",
+    "criteria": [
+      {
+        "criterion_id": "concept",
+        "evidence_status": "supported",
+        "score": 0.9,
+        "quote": "A unique key deduplicates the charge.",
+        "start_offset": 0,
+        "end_offset": 37,
+        "additional_evidence": [
+          {
+            "quote": "Nothing failed in production.",
+            "start_offset": 0,
+            "end_offset": 29
+          }
+        ]
+      },
+      {
+        "criterion_id": "tradeoff",
+        "evidence_status": "supported",
+        "score": 0.8,
+        "quote": "An extra lookup adds latency.",
+        "start_offset": 38,
+        "end_offset": 67
+      },
+      {
+        "criterion_id": "verification",
+        "evidence_status": "supported",
+        "score": 0.85,
+        "quote": "Send the same request twice and count persisted charges.",
+        "start_offset": 68,
+        "end_offset": 124
+      }
+    ],
+    "reliability": 0.8,
+    "expected": false
+  }
+]

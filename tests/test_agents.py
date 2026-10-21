@@ -1,5 +1,5 @@
 from app.agents.contracts import CandidateProfileOutput
-from app.agents.openrouter import AgentRole, InvocationResult, parse_non_strict_json
+from app.agents.deepseek import AgentRole, InvocationResult, parse_non_strict_json
 from app.agents.services import (
     evaluate_answer,
     phrase_question,

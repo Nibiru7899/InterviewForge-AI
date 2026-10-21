@@ -1,5 +1,20 @@
 # V2 role catalog
 
+Stage 6 (19 October 2026) adds task execution, independent topic-targeted diagnostics/reassessments, a shared weekly activity ledger and durable deterministic replanning. Head is `0018_learning_execution`. Verification: 355 backend / 80 frontend tests, static checks/build, disposable PostgreSQL migration/concurrency checks and two bounded desktop/mobile visual passes. No hosted inference or normal candidate persistence was used. Stage 4.1 semantic-scoring and human-quality validation remain production-release blockers; retain one API process pending broader recovery validation. See [Stage 6 implementation and evidence](INTERVIEWFORGE_2_STAGE_6.md). Stop after Stage 6; Stage 7 is not authorized. Earlier stage/checkpoint status below is historical where superseded.
+
+Stage 5 (19 October 2026) adds deterministic one-week learning plans from selected finalized evidence, versioned prerequisite/resource catalogs and immutable encrypted plan history. AI/ML introductory resource coverage is 24/24 topics; Backend and DevOps remain partial. Migration head is `0017_learning_plans`. No scoring or hosted-model changes occurred; Stage 4.1 semantic-quality limitations remain unresolved. See [Stage 5 implementation and verification](INTERVIEWFORGE_2_STAGE_5.md). Stop after Stage 5; Stage 6 requires separate approval. Earlier checkpoint status is historical where superseded.
+
+Current Stage 4 status (19 October 2026): see [implementation, separate gates and evidence](INTERVIEWFORGE_2_STAGE_4.md). Head is `0016_agent_attempt_accounting`; `AgentCall` owns nullable prompt metadata and child HTTP attempts. Local checks passed; quality holdouts retain three false rejections and the Qwen free endpoint returned 404 in the bounded smoke. Spending reservations remain design-only. Retain one API process and stop after Stage 4. Earlier checkpoint/provider results below are historical where superseded.
+
+Batch 2 retains all three roles and existing competency/topic IDs. Reviewed topic aliases are versioned `topics.v2`; competency definitions now state topic-specific observable evidence. `roles/shared.py` provides five reviewed conceptual crosswalks without merging candidate mastery. Accessible opening objectives and reviewed JD mechanism/application depth targets guide assessment, not priors. See [exact changes and limits](INTERVIEWFORGE_2_BATCH_2.md).
+
+
+[Checkpoint 5](CHECKPOINT_5_RESUME_MEASUREMENT_PRODUCTION.md) leaves active roles and immutable criteria unchanged. Measurement basis IDs are the actual session competencies (or six role-free project dimensions); current objective vectors are primary-only. A secondary capability without its own exact criterion evidence receives no score or coverage. Existing catalog secondary metadata is reference capability, not permission to copy an aggregate score.
+
+Phase 3 maps reviewed job text to existing competency/subtopic IDs only. Required/preferred multipliers are capped at 1.35/1.15 without compounding; they affect importance, never mastery or criteria. Unmapped requirements remain coverage limitations. Project-only mode rejects job targeting. See [Checkpoint 3](CHECKPOINT_3_VOICE_TARGETING_REPORTS.md).
+
 The active catalog contains Backend Engineer, AI / ML Engineer, and DevOps / Cloud / SRE Engineer at version `v2.0`. Each role has eight competencies. Every competency defines its weight, expected evidence, rubric anchors, prerequisites, and valid question families.
 
 The question catalog contains 72 immutable IDs: foundation, applied, and diagnostic families for each of the 24 competencies. Entries include competency-specific scenarios, difficulty, estimated time, information value, discrimination, prerequisites, rubrics, and only justified secondary competency weights. Resume mentions affect relevance only, never starting mastery.
+
+Normal hosted turns use generated question identities and immutable objective/rubric snapshots, not catalog pool exhaustion. Combined mode uses these same role definitions with related confirmed-project scenarios; project-only mode remains independent of the role catalog.

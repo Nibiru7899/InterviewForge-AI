@@ -1,0 +1,7 @@
+{
+  "provenance": "Authored synthetic contract cases; not independent grading labels",
+  "files": {
+    "development.json": "9f8a58eba76486c6de19544bbd9c7b4546829c4c91df01f0d4c26f25cfa1deda",
+    "holdout.json": "f22b0b08d654944f97f3009cecb07162533d6d9de875365aa1f26b373011caab"
+  }
+}
