@@ -10,6 +10,8 @@ export type Progress = ProgressResponse;
 export type Consent = ConsentResponse & { hosted_processing: boolean; long_term_memory: boolean };
 export type Project = ProjectResponse;
 export type RevisionQuestion = RevisionQuestionResponse;
+export type CoachTopic = { id: string; name: string; role_id: string; competency_id: string; competency_name: string; importance: number; prerequisites: string[] };
+export type CoachResponse = { role_id: string | null; topics: CoachTopic[] };
 export type InterviewMode = "adaptive_role" | "project_deep_dive" | "combined_adaptive";
 
 // Both development (Vite) and production (Nginx) proxy /api to FastAPI. Keeping
@@ -48,6 +50,7 @@ async function request<T>(path: string, token?: string, init?: RequestInit, time
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export const api = {
+  learningCoach: (token: string, roleId?: string) => request<CoachResponse>(`/learning/coach${roleId ? `?role_id=${encodeURIComponent(roleId)}` : ""}`, token),
   learningJourneys: (token: string, planId?: string) => request<import("./generated/api").JourneyView[]>(`/learning/journeys${planId ? `?plan_id=${encodeURIComponent(planId)}` : ""}`, token),
   learningJourney: (token: string, id: string) => request<import("./generated/api").JourneyView>(`/learning/journeys/${id}`, token),
   activateLearning: (token: string, id: string, body: import("./generated/api").ActivateRequest) => request<import("./generated/api").JourneyView>(`/learning/plans/${id}/activate`, token, json(body)),
@@ -59,6 +62,7 @@ export const api = {
   learningTargets: (token: string) => request<import("./generated/api").LearningTarget[]>("/learning/targets", token),
   learningCatalog: (token: string) => request<import("./generated/api").CatalogResponse>("/learning/catalog", token),
   learningPlans: (token: string, offset = 0) => request<import("./generated/api").PlanResponse[]>(`/learning/plans${offset ? `?offset=${offset}` : ""}`, token),
+  learningPlan: (token: string, id: string) => request<import("./generated/api").PlanResponse>(`/learning/plans/${id}`, token),
   createLearningPlan: (token: string, body: import("./generated/api").PlanRequest) => request<import("./generated/api").PlanResponse>("/learning/plans", token, json(body)),
   resumeStructure: (token: string, id: string) => request<CandidateResume>(`/resumes/${id}/structure`, token),
   reviewResumeStructure: (token: string, id: string, body: CandidateResume) => request<CandidateResume>(`/resumes/${id}/structure`, token, { ...json(body), method: "PATCH" }),

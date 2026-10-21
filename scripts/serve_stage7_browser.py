@@ -48,15 +48,17 @@ def main() -> None:
             db.commit()
             uid = user.id
         activity_fixture(uid)
-        app.mount("/assets", StaticFiles(directory=ROOT / "frontend/dist/assets"))
+        dist = Path(os.environ.get("DEMO_DIST", ROOT / "frontend/dist"))
+        app.mount("/assets", StaticFiles(directory=dist / "assets"))
 
         @app.get("/{path:path}")
         def frontend(path: str) -> FileResponse:
-            return FileResponse(ROOT / "frontend/dist/index.html")
+            return FileResponse(dist / "index.html")
 
         import uvicorn
 
-        uvicorn.run(app, host="127.0.0.1", port=18083, workers=1)
+        port = int(os.environ.get("DEMO_PORT", "18083"))
+        uvicorn.run(app, host="127.0.0.1", port=port, workers=1)
 
 
 if __name__ == "__main__":

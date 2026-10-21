@@ -192,3 +192,78 @@ def test_partial_rubric_coverage_updates_mastery_without_imputing_zero():
     skill.apply_evidence(0.9, 0.9 * 0.7, "family")
     assert skill.mastery == pytest.approx(0.5 + 0.30 * 0.63 * 0.4)
     assert skill.mastery > 0.5
+
+
+class _PartialThenFull(ScriptedAgents):
+    """First evaluation observes only one criterion; the second observes all (or not)."""
+
+    def __init__(self, improve: bool):
+        super().__init__(0.9)
+        self.evaluations = 0
+        self.improve = improve
+
+    def invoke(self, role, *args):
+        result = super().invoke(role, *args)
+        if role == AgentRole.EVALUATOR:
+            self.evaluations += 1
+            if self.evaluations == 1 or not self.improve:
+                for item in result.payload.criteria[1:]:
+                    item.score, item.evidence_status = None, "unobserved"
+                    item.quote, item.start_offset, item.end_offset = "", 0, 0
+        return result
+
+
+@pytest.mark.parametrize("improve", [True, False])
+def test_substantive_answer_with_unobserved_criteria_gets_one_second_look(
+    client, monkeypatch, improve
+):
+    from app.infrastructure.database import SessionLocal
+    from app.infrastructure.models import CompetencyEvidence, InterviewTurn
+    from sqlalchemy import select
+
+    headers = auth_header(client)
+    resume_id = confirmed_resume(client, headers)
+    agents = _PartialThenFull(improve)
+    monkeypatch.setattr("app.application.interviews.get_agent_adapter", lambda: agents)
+    client.put(
+        "/api/consent", headers=headers, json={"hosted_processing": True, "long_term_memory": False}
+    )
+    session_id = role_session(client, headers, resume_id)
+    client.post(f"/api/sessions/{session_id}/start", headers=headers)
+    answer = (
+        "I validated the API contracts before invoking the transaction boundary, and I compared "
+        "the alternatives of retrying versus failing fast. I measured the failure rate in tests "
+        "and added assertions for every error path so regressions would show up immediately in "
+        "continuous integration runs."
+    )
+    response = client.post(
+        f"/api/sessions/{session_id}/answers",
+        headers=headers,
+        json={"answer": answer, "idempotency_key": "second-look-1"},
+    )
+    assert response.status_code == 200
+    assert agents.evaluations == 2  # exactly one extra look, never more
+    with SessionLocal() as db:
+        turn = db.scalar(
+            select(InterviewTurn)
+            .where(InterviewTurn.session_id == session_id)
+            .order_by(InterviewTurn.sequence)
+        )
+        rows = list(
+            db.scalars(
+                select(CompetencyEvidence).where(
+                    CompetencyEvidence.turn_id == turn.id,
+                    CompetencyEvidence.criterion_id != "aggregate",
+                )
+            )
+        )
+        aggregate = db.scalar(
+            select(CompetencyEvidence).where(
+                CompetencyEvidence.turn_id == turn.id,
+                CompetencyEvidence.criterion_id == "aggregate",
+            )
+        )
+    if improve:
+        assert len(rows) == 3 and aggregate is not None  # full rubric observed
+    else:
+        assert len(rows) == 1 and aggregate is None  # first result kept; no mastery change

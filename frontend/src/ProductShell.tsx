@@ -1,14 +1,14 @@
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import CommandMenu, { type PageCommand } from "./CommandMenu";
 
-const destinations = [["Home", "/"], ["Profile", "/profile/resume"], ["Assessments", "/assessments"], ["Practice", "/practice"], ["Progress", "/progress"]] as const;
+const destinations = [["Home", "/"], ["Profile", "/profile/resume"], ["Assessments", "/assessments"], ["Coach", "/coach"], ["Practice", "/practice"]] as const;
 
 export default function ProductShell({ screen, title, email, commands, onPath, onSignOut, children }: {
   screen: string; title: string; email: string; commands: PageCommand[]; onPath: (path: string) => void; onSignOut: () => void; children: ReactNode;
 }) {
   const menu = useRef<HTMLDialogElement>(null);
   const focused = screen === "live" || screen === "ready";
-  const active = screen === "resume" ? "Profile" : ["role", "report", "assessments"].includes(screen) ? "Assessments" : screen === "revision" ? "Practice" : screen === "progress" ? "Progress" : screen === "settings" ? "Settings" : "Home";
+  const active = screen === "resume" ? "Profile" : ["role", "report", "assessments"].includes(screen) ? "Assessments" : screen === "revision" ? "Practice" : screen === "progress" ? "Coach" : screen === "settings" ? "Settings" : "Home";
   function follow(event: MouseEvent<HTMLAnchorElement>, path: string) {
     if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault(); menu.current?.close(); onPath(path);

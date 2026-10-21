@@ -1,0 +1,80 @@
+/* Sign-in page: animated evidence loop, drifting background, kinetic headline.
+   Only transform/opacity are animated. The base (non-animated) state is the fully visible static image. */
+.auth-layout { position: relative; isolation: isolate; max-width: 72rem; padding-block: 1.25rem; }
+.auth-bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.auth-grid { position: absolute; inset: 0; opacity: .5;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 30% 40%, #000 20%, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 60% at 30% 40%, #000 20%, transparent 75%); }
+.auth-glow { position: absolute; width: 60vmax; height: 60vmax; left: -15vmax; top: -20vmax; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 24%, transparent), transparent);
+  will-change: transform; animation: auth-drift 26s ease-in-out infinite alternate; }
+:root[data-theme="dark"] .auth-glow { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 20%, transparent), transparent); }
+@keyframes auth-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(32vmax, 26vmax, 0) scale(1.15); } }
+
+.auth-entry { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 4rem; padding: 1.25rem 0; }
+.auth-copy .auth-principle { margin: .75rem 0 0; padding-top: .5rem; }
+.auth-copy h1 { font-size: 2.25rem; line-height: 1.12; margin-bottom: .75rem; }
+.kinetic { display: inline-block; white-space: pre; animation: kinetic-in .7s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--w) * 90ms + 80ms); }
+@keyframes kinetic-in { from { opacity: 0; transform: translateY(.45em); } to { opacity: 1; transform: none; } }
+.auth-copy > p { animation: kinetic-in .7s ease both .6s; }
+
+/* Evidence loop diagram */
+.hero-loop { margin: .875rem 0 .625rem; padding: .75rem 1rem .5rem; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) 82%, transparent); animation: kinetic-in .8s ease both .45s; }
+.hero-loop svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hero-loop figcaption { margin-top: .5rem; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: .9375rem; letter-spacing: -.01em; }
+.loop-link line, .loop-link path { stroke: var(--control-line); stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 4 5; }
+.loop-link path { stroke-dasharray: none; }
+.loop-box { fill: var(--surface); stroke: var(--control-line); stroke-width: 1.25; }
+.loop-lit { fill: var(--selection); stroke: var(--accent); stroke-width: 1.75; opacity: 0; animation: node-on 12s ease-in-out infinite; animation-delay: calc(var(--i) * 2s); }
+.loop-name { fill: var(--text); font: 650 13px var(--font-display); letter-spacing: -.01em; }
+.loop-sub { fill: var(--muted); font: 500 10.5px var(--font-mono); letter-spacing: .02em; }
+.loop-center { fill: var(--muted); font: 500 11px var(--font-mono); letter-spacing: .16em; }
+.pulse-core { fill: var(--accent); }
+.pulse-halo { fill: var(--accent); opacity: .22; }
+.loop-pulse { opacity: 0; animation: pulse-run 12s linear infinite; animation-delay: calc(var(--i) * 2s); }
+@keyframes pulse-run { 0% { opacity: 0; transform: translate(0, 0); } 3% { opacity: 1; transform: translate(0, 0); } 15% { opacity: 1; transform: translate(var(--dx), var(--dy)); } 17%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+@keyframes node-on { 0% { opacity: 0; } 4% { opacity: 1; } 24% { opacity: 1; } 34%, 100% { opacity: 0; } }
+
+/* Evidence mini-demo */
+.hero-demo { display: grid; gap: .5rem; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); font-size: .8125rem; animation: kinetic-in .8s ease both .6s; }
+.demo-row { display: flex; align-items: center; gap: .75rem; min-height: 1.5rem; color: var(--text); }
+.demo-q { animation: demo-q 12s ease infinite; } .demo-a { animation: demo-a 12s ease infinite; } .demo-m { animation: demo-m 12s ease infinite; } .demo-n { animation: demo-n 12s ease infinite; }
+.demo-tag { flex: none; width: 5.25rem; font: 500 .6875rem var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.demo-a { position: relative; z-index: 0; }
+.demo-quote { position: relative; display: inline-block; padding-inline: .125rem; }
+.demo-hit { position: absolute; inset: 0; z-index: -1; background: var(--selection); border-bottom: 2px solid var(--accent); transform-origin: left; animation: demo-hit 12s ease infinite; }
+.demo-meter { flex: 1; height: .5rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+.demo-meter span { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; transform: scaleX(.82); animation: demo-fill 12s cubic-bezier(.3, .7, .2, 1) infinite; }
+.demo-n i { font-style: normal; color: var(--accent); margin-inline: .125rem; }
+.demo-n em { margin-left: auto; font: 500 .6875rem var(--font-mono); color: var(--muted); font-style: normal; }
+@keyframes demo-q { 0% { opacity: 0; transform: translateY(6px); } 4%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes demo-a { 0%, 14% { opacity: 0; transform: translateY(6px); } 20%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes demo-hit { 0%, 26% { transform: scaleX(0); } 40%, 100% { transform: scaleX(1); } }
+@keyframes demo-m { 0%, 38% { opacity: 0; } 44%, 92% { opacity: 1; } 98%, 100% { opacity: 0; } }
+@keyframes demo-fill { 0%, 42% { transform: scaleX(0); } 58%, 100% { transform: scaleX(.82); } }
+@keyframes demo-n { 0%, 62% { opacity: 0; transform: translateY(6px); } 68%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+
+/* Form card */
+.auth-card { animation: card-in .8s cubic-bezier(.2, .7, .2, 1) both .25s; box-shadow: 0 1px 0 var(--line), 0 1.5rem 3rem -1.75rem color-mix(in srgb, var(--accent) 45%, transparent); }
+@keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+.auth-card input { transition: border-color var(--duration-fast), box-shadow var(--duration-fast); }
+.auth-card input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.auth-card .primary { transition: transform var(--duration-fast), filter var(--duration-fast); }
+.auth-card .primary:hover:not(:disabled) { transform: translateY(-1px); }
+.auth-card .primary:active:not(:disabled) { transform: translateY(0); }
+.auth-card .primary svg { transition: transform var(--duration-fast); }
+.auth-card .primary:hover:not(:disabled) svg { transform: translateX(4px); }
+
+/* Keep the sign-in form usable immediately on narrow screens; the diagram is dropped there. */
+@media (max-width: 900px) {
+  .auth-entry { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 1.25rem 0 2rem; }
+  .auth-copy h1 { font-size: 1.625rem; margin-bottom: .375rem; }
+  .hero-loop, .hero-demo { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-glow, .loop-lit, .loop-pulse, .demo-hit { animation: none !important; }
+  .kinetic, .hero-loop, .hero-demo, .auth-card, .auth-copy > p, .demo-row, .demo-meter span { animation: none !important; opacity: 1; }
+}

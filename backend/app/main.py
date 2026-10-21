@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from app.agents.deepseek import model_readiness
 from app.agents.provider import close_default_adapter
+from app.api.coach import router as coach_router
 from app.api.learning import router as learning_router
 from app.api.observability import RequestObservation
 from app.api.routes import router
@@ -82,6 +83,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 app.include_router(router)
+app.include_router(coach_router)
 app.include_router(learning_router)
 app.include_router(voice_router)
 app.add_middleware(RequestObservation)

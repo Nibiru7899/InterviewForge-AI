@@ -2302,6 +2302,8 @@ def _evaluate_with_validation(
     )
     allowed_prior_ids = {item["evidence_id"] for item in json.loads(prior_evidence)}
     feedback = ""
+    first_valid: EvaluatorOutput | None = None
+    first_signals: dict[str, object] = {}
     with shared_deadline(deadline_seconds(AgentRole.EVALUATOR)):
         for attempt in range(2):
             if deadline_seconds(AgentRole.EVALUATOR) <= 0:
@@ -2382,6 +2384,32 @@ def _evaluate_with_validation(
                     if signal.get("kind") == "contradiction"
                 ]
                 call.application_accepted, call.fallback_used = True, False
+                if first_valid is not None:
+                    # Second look: adopt it only if it observed strictly more of the rubric.
+                    if _observed_coverage(normalized, question) > _observed_coverage(
+                        first_valid, question
+                    ):
+                        return normalized
+                    call.application_accepted, call.fallback_used = False, True
+                    call.failure_code = "second_look_not_better"
+                    turn.follow_up_signals = first_signals
+                    return first_valid
+                if (
+                    not attempt
+                    and _needs_second_look(normalized, question, answer)
+                    and deadline_seconds(AgentRole.EVALUATOR) >= 6
+                ):
+                    first_valid, first_signals = normalized, dict(turn.follow_up_signals or {})
+                    missing = [
+                        item.criterion_id for item in normalized.criteria if item.score is None
+                    ]
+                    feedback = (
+                        f"Second look: criteria {', '.join(missing)} were marked unobserved or "
+                        "ambiguous. Re-read the answer. If it addresses a criterion even briefly "
+                        "or implicitly, score it with an exact quote. Keep a criterion unobserved "
+                        "only when the answer truly never touches it; never guess."
+                    )
+                    continue
                 return normalized
             if output is None:
                 if result.failure_code == "invalid_output" and not attempt:
@@ -2404,7 +2432,28 @@ def _evaluate_with_validation(
                 "or insufficient evidence; never fabricate a quote or silently replace an invalid "
                 "quote with abstention. Do not change scores merely to pass validation."
             )
+    if first_valid is not None:
+        turn.follow_up_signals = first_signals
+        return first_valid
     return None
+
+
+def _observed_coverage(evaluation: EvaluatorOutput, question: QuestionDefinition) -> float:
+    weights = {item.id: item.weight for item in question.rubric}
+    total = sum(weights.values())
+    observed = sum(
+        weights.get(item.criterion_id, 0.0)
+        for item in evaluation.criteria
+        if item.score is not None
+    )
+    return observed / total if total else 0.0
+
+
+def _needs_second_look(
+    evaluation: EvaluatorOutput, question: QuestionDefinition, answer: str
+) -> bool:
+    """A substantive answer that left most of the rubric unobserved deserves one re-read."""
+    return len(answer.split()) >= 40 and _observed_coverage(evaluation, question) < 0.60
 
 
 def submit_answer(

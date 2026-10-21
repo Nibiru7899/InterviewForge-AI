@@ -1,5 +1,6 @@
-import type { FormEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { Icon } from "./Icon";
+import { EvidenceDemo, HeroLoop } from "./HeroLoop";
 
 type Props = {
   email: string; setEmail: (value: string) => void;
@@ -11,16 +12,14 @@ type Props = {
 export default function AuthView(props: Props) {
   const registering = props.authMode === "register";
   return <main className="auth-layout">
+    <div className="auth-bg" aria-hidden="true"><span className="auth-grid" /><span className="auth-glow" /></div>
     <header className="auth-brand brand"><span className="brand-mark">IF</span>InterviewForge<span className="brand-description">Technical interview practice</span></header>
     <div className="auth-entry">
       <section className="auth-copy" aria-labelledby="auth-intro">
-        <h1 id="auth-intro">Your experience.<br />A better conversation.</h1>
+        <h1 id="auth-intro">{["Your", "experience."].map((w, i) => <span key={w} className="kinetic" style={{ "--w": i } as CSSProperties}>{w} </span>)}<br />{["A", "better", "conversation."].map((w, i) => <span key={w} className="kinetic" style={{ "--w": i + 2 } as CSSProperties}>{w} </span>)}</h1>
         <p>A focused workspace for the interview—and the work that comes after it.</p>
-        <ol className="auth-path">
-          <li><Icon name="resume" /><div><strong>Start with your experience</strong><span>Review your resume and confirm the facts.</span></div></li>
-          <li><Icon name="conversation" /><div><strong>Think it through, out loud</strong><span>Practice a role or go deep into a project.</span></div></li>
-          <li><Icon name="progress" /><div><strong>Know what to work on</strong><span>Review evidence, gaps and your next steps.</span></div></li>
-        </ol>
+        <HeroLoop />
+        <EvidenceDemo />
         <p className="auth-principle">Your claims set the context.<br /><strong>Your answers supply the evidence.</strong></p>
       </section>
       <section className="auth-card" aria-labelledby="auth-title">

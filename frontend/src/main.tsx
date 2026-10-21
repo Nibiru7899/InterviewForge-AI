@@ -8,6 +8,9 @@ import "./styles.css";
 import "./workspace.css";
 import "./product.css";
 import "./minimal.css";
+import "./coach.css";
+import "./auth.css";
+import "./polish.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode><App /></StrictMode>,
