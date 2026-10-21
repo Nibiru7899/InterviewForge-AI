@@ -425,10 +425,11 @@ def test_screening_completion_does_not_claim_target_or_a_verified_gap():
         signals={"gaps": [], "misconceptions": [], "contradictions": []},
     )
     assert state.mastery == pytest.approx(0.755) and state.uncertainty == 0.25
-    assert fact["status"] == "below_target_estimate" and fact["reliable_gap"] is None
+    # Two perfect independent answers are strong evidence and never a verified gap.
+    assert fact["status"] == "strong_evidence" and fact["reliable_gap"] is None
     assert fact["evidence_screening_complete"] is True
     assert "not proof" in fact["completion_scope"]
-    assert "no verified weakness" in fact["next_practice"]
+    assert "harder" in fact["next_practice"]
 
 
 @pytest.mark.parametrize("password", ["interviewforge", "postgres", "interview%66orge"])

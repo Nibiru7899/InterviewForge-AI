@@ -44,7 +44,9 @@ def test_perfect_answers_below_conservative_target_are_not_a_verified_gap():
         evidence=rows,
         signals={"gaps": [], "misconceptions": []},
     )
-    assert fact["status"] == "below_target_estimate"
+    # Perfect answers from two distinct families are strong evidence, never a gap, even
+    # though the slow-moving mastery estimate has not yet reached the target.
+    assert fact["status"] == "strong_evidence"
     assert fact["reliable_gap"] is None
     assert fact["observed_score"] == 1.0
     assert fact["mastery"] == 0.755  # interpretation only; no arithmetic change

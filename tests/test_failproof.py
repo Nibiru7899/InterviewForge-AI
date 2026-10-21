@@ -1,5 +1,6 @@
 """Regression tests for fail-proof question generation and evaluation."""
 
+import pytest
 from app.agents.deepseek import AgentRole, InvocationResult
 from app.application.interviews import _locate_quote, _normalize_evaluation
 from app.assessment.questions import get_questions
@@ -135,3 +136,59 @@ def test_session_delete_removes_everything_and_is_owner_only(client, monkeypatch
         assert db.get(AssessmentSession, session_id) is None
     assert client.get("/api/resumes", headers=headers).status_code == 200
     assert resume_id in [item["id"] for item in client.get("/api/resumes", headers=headers).json()]
+
+
+def test_consistently_excellent_evidence_is_reported_above_ninety():
+    from app.application.reports import _competency_fact
+    from app.infrastructure.crypto import encrypt_text
+    from app.infrastructure.models import CompetencyEvidence, SessionCompetencyState
+
+    state = SessionCompetencyState(
+        session_id="s",
+        competency_id="backend.python",
+        competency_version="v2.0",
+        role_importance=0.9,
+        mastery=0.76,
+        uncertainty=0.2,
+        evidence_count=3,
+        independent_evidence_count=3,
+        contradiction_count=0,
+    )
+    evidence = [
+        CompetencyEvidence(
+            session_id="s",
+            turn_id=f"t{index}",
+            competency_id="backend.python",
+            criterion_id="aggregate",
+            novelty_family=f"family-{index}",
+            score=0.93,
+            reliability=0.93,
+            start_offset=0,
+            end_offset=5,
+            encrypted_quote=encrypt_text("quote"),
+        )
+        for index in range(3)
+    ]
+    fact = _competency_fact(
+        state,
+        name="Python",
+        target=0.7,
+        minimum_evidence=2,
+        project_mode=False,
+        evidence=evidence,
+        signals={"gaps": [], "misconceptions": [], "contradictions": []},
+        answered_count=3,
+        asked_count=3,
+    )
+    assert fact["evidence_score"] >= 0.90
+    assert fact["status"] == "strong_evidence"
+
+
+def test_partial_rubric_coverage_updates_mastery_without_imputing_zero():
+    from app.assessment.skill_state import SkillState
+
+    # Two of three criteria observed (70% of weight) at 0.9: score 0.9, confidence 0.7x.
+    skill = SkillState(competency_id="c", importance=1)
+    skill.apply_evidence(0.9, 0.9 * 0.7, "family")
+    assert skill.mastery == pytest.approx(0.5 + 0.30 * 0.63 * 0.4)
+    assert skill.mastery > 0.5

@@ -157,9 +157,26 @@ def _classification(
         and len({item.novelty_family for item in aggregate_evidence}) < minimum_evidence
     ):
         return "insufficient_evidence"
-    if state.mastery >= max(0.80, target + 0.10) and state.uncertainty <= 0.20:
+    # Mastery moves slowly from its neutral prior, so consistently excellent answers
+    # from distinct families also qualify through the observed evidence itself.
+    consistently_excellent = (
+        aggregate_evidence is not None
+        and len({item.novelty_family for item in aggregate_evidence}) >= minimum_evidence
+        and min(item.score for item in aggregate_evidence) >= 0.80
+        and _observed_score(aggregate_evidence) is not None
+        and (_observed_score(aggregate_evidence) or 0.0) >= 0.88
+        and state.uncertainty <= 0.25
+    )
+    if (
+        state.mastery >= max(0.80, target + 0.10) and state.uncertainty <= 0.20
+    ) or consistently_excellent:
         return "demonstrated_strength" if project_mode else "strong_evidence"
     if state.mastery >= target:
+        return "meets_target"
+    # Slow mastery can trail strong, repeated evidence: two independent families with
+    # an observed score at or above target meet it (never labelled "below target").
+    observed = _observed_score(aggregate_evidence) if aggregate_evidence else None
+    if observed is not None and observed >= max(target, 0.80):
         return "meets_target"
     # Prior shrinkage is not evidence of a deficiency. Require reliable partial
     # answers from distinct families before calling an area a verified gap.
@@ -243,10 +260,15 @@ def _competency_fact(
         status = "insufficient_evidence" if incomplete_count else "answered_evaluation_unavailable"
     observed = _observed_score(evidence)
     score_confidence = _score_confidence(state, evidence, minimum_evidence)
-    # Observed evidence leads the end-of-session score. The smaller mastery
-    # component prevents one unusually strong or weak answer from dominating it.
+    # Observed evidence leads the end-of-session score. The mastery component, which
+    # lags behind its neutral prior, only tempers a single answer; with a second
+    # independent piece of evidence the observed score carries 95% of the result, so
+    # consistently excellent answers are reported as excellent (90+), not as ~80.
+    observed_weight = 0.85 + 0.10 * min(1.0, state.independent_evidence_count / 2)
     evidence_score = (
-        _clamp(observed * 0.75 + state.mastery * 0.25) if observed is not None else None
+        _clamp(observed * observed_weight + state.mastery * (1 - observed_weight))
+        if observed is not None
+        else None
     )
     return {
         "competency_id": state.competency_id,

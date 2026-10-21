@@ -13,7 +13,7 @@ export function useAppearance() {
       const resolved = appearance === "system" ? media.matches ? "dark" : "light" : appearance;
       document.documentElement.dataset.theme = resolved;
       document.documentElement.style.colorScheme = resolved;
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#15181d" : "#f6f7f9");
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#0c0c09" : "#f4f4f1");
     };
     apply(); localStorage.setItem(key, appearance);
     media.addEventListener("change", apply);
