@@ -92,8 +92,11 @@ def test_integrated_pipeline(client, monkeypatch, case):
     assert again["id"] == operation["id"] and Counter(fake.calls) == counts
     live = client.get(f"/api/sessions/{sid}/live", headers=headers).json()
     assert live["turn"]["id"] != first["turn"]["id"]
-    if case in {"partial", "missing", "ambiguous"}:
+    if case in {"missing", "ambiguous"}:
         assert "Some criteria need more evidence" in live["generation_message"]
+    if case == "partial":
+        # Two of three criteria observed: mastery updates with reduced confidence.
+        assert "Some criteria need more evidence" not in (live["generation_message"] or "")
     if case == "retry_exhaustion":
         assert "Evaluator evidence failed validation" in live["generation_message"]
     if case == "rejected_question":
@@ -117,8 +120,11 @@ def test_integrated_pipeline(client, monkeypatch, case):
             )
         )
         assert (aggregate is not None) == (
-            case in {"complete", "misconception", "rejected_question"}
+            case in {"complete", "partial", "misconception", "rejected_question"}
         )
+        if aggregate and case == "partial":
+            # Observed criteria only: confidence is scaled by the observed rubric weight.
+            assert aggregate.reliability < 1.0
         if aggregate and case == "misconception":
             assert aggregate.score == pytest.approx(0.1)
         saved = db.scalar(select(AssessmentReport).where(AssessmentReport.session_id == sid))

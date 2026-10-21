@@ -21,7 +21,9 @@ class SkillState:
         score = _bounded(score)
         reliability = _bounded(reliability)
         prior = self.mastery
-        new_contradiction = bool(self.recent_scores and abs(self.recent_scores[-1] - score) >= 0.55)
+        # A sharp drop after a strong answer conflicts with it. A sharp rise after a weak
+        # one is improvement or a clarification, not a contradiction.
+        new_contradiction = bool(self.recent_scores and self.recent_scores[-1] - score >= 0.55)
         if new_contradiction:
             self.contradiction_count += 1
         # Reliable evidence moves the neutral prior gradually; resume claims never call this method.

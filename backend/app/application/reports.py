@@ -367,18 +367,9 @@ def _facts(db: Session, session: AssessmentSession) -> dict[str, object]:
             raw = values.get(source_key, [])
             if isinstance(raw, list):
                 signal_bucket[target_key].extend(str(value) for value in raw)
-    open_conflict_competencies = set(
-        db.scalars(
-            select(EvidenceContradiction.competency_id).where(
-                EvidenceContradiction.session_id == session.id,
-                EvidenceContradiction.status != "RESOLVED",
-            )
-        )
-    )
     competencies = [
         _competency_fact(
             state,
-            open_conflict=state.competency_id in open_conflict_competencies,
             name=names.get(state.competency_id, state.competency_id),
             target=targets.get(state.competency_id, 0.70),
             minimum_evidence=minimum_evidence.get(state.competency_id, 2),
